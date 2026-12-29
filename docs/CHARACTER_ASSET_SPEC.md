@@ -1,4 +1,5 @@
-# CHARACTER_ASSET_SPEC.md — 角色素材凍結 v1
+# CHARACTER_ASSET_SPEC.md — 角色素材規格 v2 草稿
+> 狀態：v2 草稿，尚未送審。審查通過前，v1 仍然有效。標記「待確認」的段落暫時保留 v1 內容，等 code owner 在 PR #9 回覆後再更新：① 是否合併 Home 與 Input；② 何時選角色；③ 產品名稱。
 
 ## 目的
 定義兒童向日文ダジャレ app 已核准的角色素材。未經明確核准，Codex 不得重新設計、重新生成、改色、改名或替換已核准的素材。
@@ -21,7 +22,7 @@ enum CharacterReaction { normal, cold, good, laugh, genius, legend }
 
 | 狀態 | 用途 | 反應 |
 |---|---|---|
-| normal | Home / 中性 | normal |
+| normal | Home / 中性（待確認 ①：合併後為變身鏡） | normal |
 | cold | 0–39 | さむ～い！🥶 |
 | good | 40–69 | いいね！😆 |
 | laugh | 70–89 | うまい！🤣 |
@@ -65,12 +66,15 @@ Home 可以使用 `normal`。Result 使用依分數對應的反應素材。早�
 新增/移除反應狀態、替換圖片、變更外觀/內部 ID/分數對應，或新增變體，都需要明確核准。變更顯示名稱不需要重新命名資料夾。
 
 ## 狀態
-**Character Asset Freeze v1: APPROVED**（角色素材凍結 v1：已核准）
+**Character Asset Freeze v1: APPROVED**（角色素材凍結 v1：已核准）。v2 沿用這些素材，只允許下方「2026-12-29」一節列出的變更。
 
 已核准的組合：Character A 與 Character B × `normal/cold/good/laugh/genius/legend`。
 
-## Post-Task 14：正式判定等待 sequence
-A/B 皆使用 48 張 416×560 RGBA PNG，16 FPS、3 秒循環；路徑 assets/animations/{character_a|character_b}/judging/frame_00.png～frame_47.png。2026-09-18 依使用者要求原樣替換為 8ece205163985e1f22d731dc7b4cf5ca.zip（A）與 1e03c0ad2e3b040ac4026e6881864136.zip（B）。部分原圖仍有髮絲切口，已告知使用者；程式不重繪素材。
+## 現行判定動畫
+A/B 皆為 48 張 416×560 RGBA PNG，12 FPS、4 秒循環，最後 125ms 淡化銜接。以下各節是變更歷程，其中的 16 FPS／3 秒已不再使用。
+
+## Post-Task 14：正式判定等待 sequence（歷程）
+當時 A/B 皆使用 48 張 416×560 RGBA PNG，16 FPS、3 秒循環；路徑 assets/animations/{character_a|character_b}/judging/frame_00.png～frame_47.png。2026-09-18 依使用者要求原樣替換為 8ece205163985e1f22d731dc7b4cf5ca.zip（A）與 1e03c0ad2e3b040ac4026e6881864136.zip（B）。部分原圖仍有髮絲切口，已告知使用者；程式不重繪素材。
 
 ## 2026-09-18：表情素材更新
 依使用者核准，以 Downloads/1.zip 的 expression_pack/A、B 各六張 PNG 原樣替換既有 normal/cold/good/laugh/genius/legend。每張 1920×2560 RGBA，保留透明通道，不裁切或重新生成；部署檔名沿用既有小寫路徑。判定等待動畫素材與反應對應不變。
@@ -80,3 +84,20 @@ A 改用使用者確認的影片去背 v3 素材，48 張 416×560 RGBA，12 FPS
 
 ## 2026-09-19：B 影片去背動畫
 B 改用使用者確認的 811464553.623134.mp4 去背素材，48 張 416×560 RGBA，固定透明邊距，12 FPS、4 秒循環。A 維持已核准的 v3。現在兩組皆 48 幀、12 FPS、4 秒，沿用預載及最後 125ms 淡化；既有路徑與反應表情不變。
+
+## 2026-12-29：核准判定動畫重新去背
+code owner 在 PR #9 核准重新處理 A/B 判定動畫的去背，尚未執行。
+
+- **允許**：修正透明區域與輪廓邊緣，替換 `judging/frame_00.png`～`frame_47.png`。
+- **不允許**：改變角色外觀、服裝、配色或身體比例；重新生成或重繪角色；變更六張反應立繪。
+- **維持不變**：路徑、檔名、48 張、416×560 RGBA、12 FPS、4 秒循環。
+- **來源**：優先使用去背前的原始影片；若已無法取得，才用現有 PNG 修補。原始影片不得 commit。
+
+驗收時將全部 96 張放在深色、淺色與亮粉紅背景上檢查：
+- 髮絲與捲髮的圈圈內沒有背景殘留。
+- 輪廓沒有明顯鋸齒或淺色邊。
+- 衣服完整，沒有裂口或破洞（現有 A 的 frame_25、26、39、40 毛衣有橫向裂口）。
+- 鞋子旁沒有背景殘塊。
+- 辮子、角、袖子與衣服圖案上沒有黑白雜點。
+- 循環播放時，邊緣沒有明顯閃爍，首尾銜接自然。
+- 與替換前逐格比對，角色外觀沒有改變。

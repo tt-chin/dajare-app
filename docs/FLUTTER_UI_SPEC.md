@@ -1,7 +1,11 @@
-# FLUTTER_UI_SPEC.md — 規格凍結 v1
+# FLUTTER_UI_SPEC.md — 規格 v2 草稿
+> 狀態：v2 草稿，尚未送審。審查通過前，v1 仍然有效。標記「待確認」的段落暫時保留 v1 內容，等 code owner 在 PR #9 回覆後再更新：① 是否合併 Home 與 Input；② 何時選角色；③ 產品名稱。
+
 ## 凍結的畫面
 `HomeScreen`、`DajareInputScreen`、`ResultScreen`、`DailyTopicScreen`、`CollectionScreen`。
-v1 不得建立 Generate/Judge/Favorites/Settings 這類主要畫面。
+另有 `SettingsScreen`，用來更換角色與切換音效，不屬於主要流程。不得建立 Generate/Judge/Favorites 這類主要畫面。
+
+待確認 ①：合併後，`HomeScreen` 與 `DajareInputScreen` 會成為同一個畫面，凍結的畫面變為 4 個。
 
 ## 建議結構
 `lib/screens/`、`lib/models/`、`lib/services/`、`lib/widgets/`。
@@ -10,8 +14,27 @@ v1 不得建立 Generate/Judge/Favorites/Settings 這類主要畫面。
 ## 狀態/導覽
 使用簡單的 `idle/submitting/success/error`。使用標準 Flutter 導覽；Home 是中心。MVP 不得只為了這個目的導入 Riverpod/BLoC/Redux/DI。
 
+- app 端等待判定的上限為 35 秒（建議值）。Functions 的逾時是 30 秒，讓後端先回報錯誤；逾時後顯示一般錯誤文案。
+- app 逾時不會取消後端已開始的判定，也不得自動重試，避免增加 API 呼叫。
+- 等待判定時，Android 返回鍵不離開 app 或目前畫面。
+
 ## 主題/版面
 使用 `ThemeData`；避免在各畫面寫死設計系統的數值。SafeArea、響應式寬度、16–24dp 邊距、≥56dp 主要按鈕、CTA 不被鍵盤遮住。
+
+魔法少女風的顏色、字型樣式、圓角與陰影集中在 `ThemeData` 與單一主題檔案。一般文字與背景的對比至少 4.5:1，大字至少 3:1。
+
+## 2.5D 效果
+- 只使用 Flutter 內建功能：`Transform` 的透視、視差、`CustomPainter` 與分層動畫。不導入 3D 引擎、WebView 或重量級動畫套件。
+- 光環、緞帶、星星與寶石都是獨立疊加層，不得合成到角色素材裡。
+- 特效層使用 `IgnorePointer` 與 `ExcludeSemantics`，並以 `RepaintBoundary` 隔離重繪。
+- 依 `MediaQuery.disableAnimationsOf` 停止循環、旋轉、飛入與視差。
+- 離開畫面或 app 進入背景時停止動畫。
+
+## 效能驗收
+- 在 iPhone 13 mini 以 profile 或 release build 實測，不以 simulator 或 debug build 判斷。
+- 變身動畫以 60fps 為目標，連續播放 30 秒，沒有可察覺的停頓。
+- 記錄判定前、判定中與連續判定 10 次後的記憶體用量，確認不會持續增加。
+- 單一角色的 48 格判定動畫解碼後約 45MB（416×560×4 bytes×48）。同一時間只預載選中的角色。
 
 ## 權責
 Flutter 負責反應的視覺呈現、素材、動畫、顏色、widget、導覽。Gemini 不得負責這些。
@@ -20,15 +43,15 @@ Flutter 負責反應的視覺呈現、素材、動畫、顏色、widget、導覽
 停用重複送出、保留輸入內容、把內部錯誤轉換成適合兒童的文案。
 
 ## 素材
-先從一個角色 + 少數表情/佔位圖開始。不需要重量級的動畫套件。
+使用 `CHARACTER_ASSET_SPEC.md` 已核准的 Character A/B 素材。不需要重量級的動畫套件。
 
 ## 檢查
 `dart format .`、`flutter analyze`、`flutter test`。
 
 ## Post-Task 14：Result Animation & Sound
 - 判定等待中使用已選角色的正式 PNG sequence：`assets/animations/character_a/judging/` 或 `character_b/judging/` ；A/B 皆為 frame_00～47；A/B 皆為 12 FPS / 4 秒連續循環，邊界不暫停。最後 125ms 與 frame_00 交叉淡化，降低首尾姿勢差異的突兀感。依真正的請求完成時間結束，不延遲 AI 回應；載入失敗退回原有 normal PNG。沿用 Flutter ImageCache 與 gaplessPlayback，進入等待畫面時為選中角色預載一次，不在每幀或每圈重新預載。
-- Result 使用既有 level → reaction 對應，約 700ms 的輕微 scale/bounce 後顯示完整結果。系統要求減少動畫時直接顯示。
-- 一般設定畫面提供サウンド ON/OFF，沿用 shared_preferences 本地保存（`sound_enabled`，預設 OFF）；啟動時角色選擇流程不變。
+- Result 使用既有 level → reaction 對應，約 700ms 的寶石飛入與輕微 scale/bounce 後顯示完整結果。系統要求減少動畫時直接顯示。
+- 一般設定畫面提供サウンド ON/OFF，沿用 shared_preferences 本地保存（`sound_enabled`，預設 OFF）。啟動時的角色選擇流程待確認 ②，確認前維持每次啟動都顯示。
 - 沿用 audioplayers 與單一音效服務。一般畫面（含角色選擇、Home、輸入、題目、圖鑑、設定）循環 background.mp3；判定等待時停止一般 BGM，改循環 judging.mp3；結果畫面停止判定 BGM，返回一般畫面後恢復一般 BGM。切換歌曲由頭開始，不保留原播放位置。
 - Sound OFF 或背景狀態會停止播放；回到前景時依目前畫面恢復需要的 BGM。結果 SE 不因返回前景重播。現有 reaction SE 擴充點保留，但此次素材未提供 SE。
 - 音源可省略，缺少或播放失敗不影響判定。檔名與加入方式見 `assets/audio/README.md`；不得使用授權不明音源。

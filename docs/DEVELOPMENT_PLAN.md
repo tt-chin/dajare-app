@@ -1,4 +1,6 @@
-# DEVELOPMENT_PLAN.md — 規格凍結 v1
+# DEVELOPMENT_PLAN.md — 規格 v2 草稿
+> 狀態：v2 草稿，尚未送審。審查通過前，v1 仍然有效。標記「待確認」的段落暫時保留 v1 內容，等 code owner 在 PR #9 回覆後再更新：① 是否合併 Home 與 Input；② 何時選角色；③ 產品名稱。
+
 Codex 一次只實作一個任務，完成後停下來等待審查。
 
 01 Flutter 初始化 — 最小的 iOS/Android app；不含 Firebase/Gemini/最終 UI。
@@ -17,7 +19,17 @@ Codex 一次只實作一個任務，完成後停下來等待審查。
 14 Android/iOS 驗證 — Android emulator/裝置；iOS macOS/雲端/TestFlight 流程。
 15 發佈 — 素材/隱私/設定/build/當下 Apple/Google 政策審查。
 
-里程碑：A=01–03；B=04–08；C=09–11；D=12–14；E=15。
+### v2 重做
+v2 規格審查通過後才開始。每項任務都要保留既有功能，並通過 `flutter analyze` 與 `flutter test`。
+
+16 主題與共用特效 — 顏色、字型樣式、按鈕、寶石、星星等疊加層；支援減少動畫。
+17 變身鏡與新版導覽 — 待確認 ①②，內容在確認後補上。
+18 判定動畫重新去背 — 依 `CHARACTER_ASSET_SPEC.md` 的範圍與驗收；只替換影格。
+19 變身動畫與公布分數 — 依真正的回應時間結束；35 秒等待上限；約 700ms 內顯示結果。
+20 次要畫面 — 図鑑、今日のお題、設定換成新風格，不改變資料與功能。
+21 v2 驗證 — iPhone 效能與記憶體、小螢幕、文字縮放、減少動畫、語音、音效與既有功能回歸。
+
+里程碑：A=01–03；B=04–08；C=09–11；D=12–14；E=15；F=16–21。發佈（15）在 F 完成後進行。
 
 ## Task 14 進度
 - iOS simulator（iPhone 17 Pro、iOS 26.5、Xcode 26.6）：可 build、啟動並進入首頁（Firebase 初始化 + App Check + Anonymous Auth 皆通過）。
