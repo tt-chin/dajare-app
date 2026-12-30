@@ -1,5 +1,4 @@
-# CHARACTER_ASSET_SPEC.md — 角色素材規格 v2 送審稿
-> 狀態：v2 送審稿。審查通過前，v1 仍然有效。設計決定來自 PR #9。
+# CHARACTER_ASSET_SPEC.md — 角色素材凍結 v2
 
 ## 目的
 定義兒童向日文ダジャレ app 已核准的角色素材。未經明確核准，Codex 不得重新設計、重新生成、改色、改名或替換已核准的素材。
@@ -66,12 +65,12 @@ Flutter 控制角色、反應、位置/大小、轉場/動畫與疊加層。Gemi
 新增/移除反應狀態、替換圖片、變更外觀/內部 ID/分數對應，或新增變體，都需要明確核准。變更顯示名稱不需要重新命名資料夾。
 
 ## 狀態
-**Character Asset Freeze v1: APPROVED**（角色素材凍結 v1：已核准）。v2 沿用這些素材，只允許下方「2026-12-29」一節列出的變更。
+**Character Asset Freeze v2: APPROVED**（角色素材凍結 v2：已核准）。v2 沿用 v1 已核准的素材，只允許下方「2026-12-29」一節列出的變更。
 
 已核准的組合：Character A 與 Character B × `normal/cold/good/laugh/genius/legend`。
 
 ## 現行判定動畫
-A/B 皆為 48 張 416×560 RGBA PNG，12 FPS、4 秒循環，最後 125ms 淡化銜接。以下各節是變更歷程，其中的 16 FPS／3 秒已不再使用。
+A/B 皆為 48 張 416×560 RGBA PNG，12 FPS、4 秒循環，最後 125ms 淡化銜接。Flutter 特效與畫面更新的 60 FPS 目標不適用於角色素材，不需要增加影格或提高素材的 FPS。以下各節是變更歷程，其中的 16 FPS／3 秒已不再使用。
 
 ## Post-Task 14：正式判定等待 sequence（歷程）
 當時 A/B 皆使用 48 張 416×560 RGBA PNG，16 FPS、3 秒循環；路徑 assets/animations/{character_a|character_b}/judging/frame_00.png～frame_47.png。2026-09-18 依使用者要求原樣替換為 8ece205163985e1f22d731dc7b4cf5ca.zip（A）與 1e03c0ad2e3b040ac4026e6881864136.zip（B）。部分原圖仍有髮絲切口，已告知使用者；程式不重繪素材。
