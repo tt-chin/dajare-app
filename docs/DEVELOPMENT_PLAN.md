@@ -1,4 +1,4 @@
-# DEVELOPMENT_PLAN.md — 規格凍結 v1
+# DEVELOPMENT_PLAN.md — 規格凍結 v2
 Codex 一次只實作一個任務，完成後停下來等待審查。
 
 01 Flutter 初始化 — 最小的 iOS/Android app；不含 Firebase/Gemini/最終 UI。
@@ -15,9 +15,26 @@ Codex 一次只實作一個任務，完成後停下來等待審查。
 12 日文語音 — 權限/辨識結果進入同一條文字處理流程。
 13 安全強化 — 安全、App Check、rules、log、頻率/成本/錯誤。
 14 Android/iOS 驗證 — Android emulator/裝置；iOS macOS/雲端/TestFlight 流程。
-15 發佈 — 素材/隱私/設定/build/當下 Apple/Google 政策審查。
+15 發佈 — 素材/隱私/設定/build/當下 Apple/Google 政策審查；必須通過下方「正式上架前的關卡」。
 
-里程碑：A=01–03；B=04–08；C=09–11；D=12–14；E=15。
+### v2 重做
+v2 規格凍結並合併後才開始，依 16 → 21 的順序進行。每次只實作一項，完成檢查與審查後才進入下一項。每項任務都要保留既有功能，並通過 `flutter analyze` 與 `flutter test`。
+
+16 主題與共用特效 — 顏色、字型樣式、按鈕、寶石、星星等疊加層；支援減少動畫。
+17 變身鏡與新版導覽 — 將輸入併入 `HomeScreen` 並移除 `DajareInputScreen`；只在沒有有效的已保存選擇時選角色；次要入口；可取消的題目小卡；套用 v2 共用錯誤文案；App 顯示名稱改為「魔法ダジャレ」。
+18 判定動畫重新去背與修補 — 依 `CHARACTER_ASSET_SPEC.md` 的範圍與驗收；只替換影格。
+19 變身動畫與公布分數 — 依真正的回應時間結束；35 秒等待上限，忽略逾時後的遲到回應，並加入對應測試；約 700ms 內顯示結果。
+20 次要畫面 — 図鑑、今日のお題、設定換成新風格，不改變資料與功能。
+21 v2 驗證 — iPhone 效能（特效與畫面更新以 60 FPS 為目標，角色素材維持 12 FPS）與記憶體、小螢幕、文字縮放、減少動畫、語音、音效與既有功能回歸。
+
+里程碑：A=01–03；B=04–08；C=09–11；D=12–14；E=15；F=16–21。發佈（15）在 F 完成後進行。
+
+### 正式上架前的關卡（Task 15）
+UI 重做不得省略以下原有要求，全部完成後才能正式上架：
+- App Check：確認 release/TestFlight build 的 provider 與流量正常後，啟用強制驗證。
+- 兒童安全與隱私：依 `SAFETY_PRIVACY.md` 重新確認，隱私揭露必須與實際行為一致。
+- 使用者資料：定義並驗證刪除方式（尚未決定）。
+- 營運 log：定義保存期限（尚未決定）。
 
 ## Task 14 進度
 - iOS simulator（iPhone 17 Pro、iOS 26.5、Xcode 26.6）：可 build、啟動並進入首頁（Firebase 初始化 + App Check + Anonymous Auth 皆通過）。

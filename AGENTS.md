@@ -1,4 +1,4 @@
-# AGENTS.md — 規格凍結 v1
+# AGENTS.md — 規格凍結 v2
 給 6–12 歲兒童的日文ダジャレ app。Flutter iOS/Android + Firebase + 經由 Firebase Functions 呼叫 Gemini。
 
 ## 規則
@@ -19,6 +19,10 @@ Flutter → Anonymous Auth → callable `judgeDajare` → Auth/App Check/輸入/
 不提供公開聊天、訊息、好友、公開貼文/排行榜、社群動態或照片上傳。
 
 ## 規格依據（Source of Truth）
+- **v2**：`PRODUCT.md`、`UI_UX_SPEC.md`、`FLUTTER_UI_SPEC.md`、`DEVELOPMENT_PLAN.md`、`CHARACTER_ASSET_SPEC.md`。這五份取代各自的 v1。
+- **v1，未變更且繼續有效**：`ARCHITECTURE.md`、`AI_SPEC.md`、`PROMPT_SPEC.md`、`FIREBASE_SPEC.md`、`SAFETY_PRIVACY.md`。
+- `docs/REDESIGN_PROPOSAL.md` 只是設計決定的紀錄，不是規格依據。
+
 1. `docs/PRODUCT.md`
 2. `docs/UI_UX_SPEC.md`
 3. `docs/FLUTTER_UI_SPEC.md`
