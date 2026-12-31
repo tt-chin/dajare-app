@@ -31,6 +31,7 @@
 - 光環、緞帶、星星與寶石都是獨立疊加層，不得合成到角色素材裡。
 - 特效層使用 `IgnorePointer` 與 `ExcludeSemantics`，並以 `RepaintBoundary` 隔離重繪。
 - 依 `MediaQuery.disableAnimationsOf` 停止循環、旋轉、飛入與視差。
+  - iOS 的「減少動態效果」只提供 `AccessibilityFeatures.reduceMotion`，不會反映在 `MediaQuery`；由 app 最上層的 `ReduceMotionScope` 統一併入，各元件不需另外判斷。
 - 離開畫面或 app 進入背景時停止動畫。
 
 ## 效能驗收

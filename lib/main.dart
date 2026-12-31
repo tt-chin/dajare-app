@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'screens/settings_screen.dart';
 import 'services/character_settings.dart';
 import 'services/sound_settings.dart';
+import 'theme/magic_theme.dart';
 import 'widgets/background_music.dart';
+import 'widgets/reduce_motion_scope.dart';
 import 'services/anonymous_auth_service.dart';
 import 'services/app_check_service.dart';
 import 'services/firebase_initializer.dart';
@@ -32,9 +34,10 @@ class FirebaseInitializationErrorApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
+    return MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: Scaffold(
+      theme: buildMagicTheme(),
+      home: const Scaffold(
         body: SafeArea(
           child: Center(
             child: Padding(
@@ -59,13 +62,10 @@ class DajareApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'ダジャレアプリ',
-      builder: (context, child) => BackgroundMusic(child: child!),
+      builder: (context, child) =>
+          ReduceMotionScope(child: BackgroundMusic(child: child!)),
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.orange),
-        scaffoldBackgroundColor: const Color(0xFFFFF8E8),
-        useMaterial3: true,
-      ),
+      theme: buildMagicTheme(),
       home: SettingsScreen(isStartup: true, settings: characterSettings),
     );
   }
