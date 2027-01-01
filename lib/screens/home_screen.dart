@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../models/character_presentation.dart';
 import '../models/dajare_result.dart';
 import '../services/dajare_service.dart';
 import '../services/speech_input_service.dart';

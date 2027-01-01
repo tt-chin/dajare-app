@@ -1,6 +1,8 @@
+import 'package:dajare_app/models/dajare_result.dart';
 import 'package:dajare_app/screens/collection_screen.dart';
 import 'package:dajare_app/screens/daily_topic_screen.dart';
 import 'package:dajare_app/screens/home_screen.dart';
+import 'package:dajare_app/screens/result_screen.dart';
 import 'package:dajare_app/screens/settings_screen.dart';
 import 'package:dajare_app/theme/magic_theme.dart';
 import 'package:dajare_app/widgets/powder_button.dart';
@@ -28,6 +30,15 @@ final _screens = <String, Widget Function()>{
   'ダジャレ図鑑': () => CollectionScreen(loadEntries: () async => []),
   'せってい': () => const SettingsScreen(),
 };
+
+const _result = DajareResult(
+  isDajare: true,
+  score: 92,
+  level: 'genius',
+  word1: 'パンダ',
+  word2: 'パンだ',
+  comment: '音がそっくりで楽しいね！',
+);
 
 void main() {
   useHomeTestSetup();
@@ -58,6 +69,23 @@ void main() {
     }
   });
 
+  testWidgets('back from the result returns to the mirror with its text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(HomeScreen(judgeDajare: (_) async => _result)),
+    );
+    final home = tester.state(find.byType(HomeScreen));
+    await tester.enterText(find.byKey(const Key('dajare_input')), 'パンダがパンだ');
+    await tester.tap(find.byKey(const Key('judge_button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ResultScreen), findsOneWidget);
+    await tester.tap(_back);
+    await tester.pumpAndSettle();
+    expect(tester.state(find.byType(HomeScreen)), same(home));
+    expect(find.text('パンダがパンだ'), findsOneWidget);
+  });
+
   testWidgets('the system back still returns to the same mirror', (
     tester,
   ) async {
@@ -72,7 +100,10 @@ void main() {
     }
   });
 
-  for (final MapEntry(key: title, value: screen) in _screens.entries) {
+  for (final MapEntry(key: title, value: screen) in {
+    ..._screens,
+    '判定結果': () => const ResultScreen(result: _result),
+  }.entries) {
     testWidgets('$title has a house button that fits beside the title', (
       tester,
     ) async {
