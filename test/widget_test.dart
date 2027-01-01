@@ -3,13 +3,16 @@ import 'dart:async';
 import 'package:dajare_app/main.dart';
 import 'package:dajare_app/screens/home_screen.dart';
 import 'package:dajare_app/models/dajare_result.dart';
-import 'package:dajare_app/screens/dajare_input_screen.dart';
 import 'package:dajare_app/services/dajare_service.dart';
 import 'package:dajare_app/services/speech_input_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'home_test_setup.dart';
+
 void main() {
+  useHomeTestSetup();
+
   testWidgets('shows a child-friendly Firebase initialization error', (
     WidgetTester tester,
   ) async {
@@ -18,28 +21,20 @@ void main() {
     expect(find.textContaining('アプリをはじめる準備ができませんでした。'), findsOneWidget);
   });
 
-  testWidgets('shows the home actions', (WidgetTester tester) async {
-    await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
-
-    expect(find.text('ダジャレアプリ'), findsOneWidget);
-    expect(find.byKey(const Key('home_character_asset')), findsOneWidget);
-    expect(find.text('ダジャレを入力する'), findsOneWidget);
-    expect(find.text('今日のお題'), findsOneWidget);
-    expect(find.text('ダジャレ図鑑'), findsOneWidget);
-  });
-
-  testWidgets('opens the dajare input screen from Home', (
+  testWidgets('home is the input screen with secondary entries', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
 
-    await tester.tap(find.text('ダジャレを入力する'));
-    await tester.pumpAndSettle();
-
+    expect(find.text('魔法ダジャレ'), findsOneWidget);
+    expect(find.byKey(const Key('home_character_asset')), findsOneWidget);
     expect(find.text('ダジャレを入れてみよう！'), findsOneWidget);
     expect(find.byKey(const Key('dajare_input')), findsOneWidget);
-    expect(find.text('判定する！'), findsOneWidget);
     expect(find.byKey(const Key('speech_input_button')), findsOneWidget);
+    expect(find.text('判定する！'), findsOneWidget);
+    expect(find.text('今日のお題'), findsOneWidget);
+    expect(find.text('ダジャレ図鑑'), findsOneWidget);
+    expect(find.text('せってい'), findsOneWidget);
   });
 
   testWidgets('starts listening and shows child-friendly guidance', (
@@ -47,7 +42,7 @@ void main() {
   ) async {
     final speech = FakeSpeechInputService();
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(speechInputService: speech)),
+      MaterialApp(home: HomeScreen(speechInputService: speech)),
     );
 
     await tester.tap(find.byKey(const Key('speech_input_button')));
@@ -63,7 +58,7 @@ void main() {
   ) async {
     final speech = FakeSpeechInputService();
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(speechInputService: speech)),
+      MaterialApp(home: HomeScreen(speechInputService: speech)),
     );
     await tester.enterText(find.byKey(const Key('dajare_input')), 'もとの文字');
 
@@ -87,7 +82,7 @@ void main() {
   ) async {
     final speech = FakeSpeechInputService();
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(speechInputService: speech)),
+      MaterialApp(home: HomeScreen(speechInputService: speech)),
     );
 
     await tester.tap(find.byKey(const Key('speech_input_button')));
@@ -108,7 +103,7 @@ void main() {
   ) async {
     final speech = FakeSpeechInputService();
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(speechInputService: speech)),
+      MaterialApp(home: HomeScreen(speechInputService: speech)),
     );
 
     await tester.tap(find.byKey(const Key('speech_input_button')));
@@ -128,7 +123,7 @@ void main() {
   ) async {
     final speech = FakeSpeechInputService();
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(speechInputService: speech)),
+      MaterialApp(home: HomeScreen(speechInputService: speech)),
     );
 
     await tester.tap(find.byKey(const Key('speech_input_button')));
@@ -146,7 +141,7 @@ void main() {
   ) async {
     final speech = FakeSpeechInputService();
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(speechInputService: speech)),
+      MaterialApp(home: HomeScreen(speechInputService: speech)),
     );
 
     await tester.tap(find.byKey(const Key('speech_input_button')));
@@ -165,7 +160,7 @@ void main() {
   ) async {
     final speech = FakeSpeechInputService();
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(speechInputService: speech)),
+      MaterialApp(home: HomeScreen(speechInputService: speech)),
     );
 
     await tester.tap(find.byKey(const Key('speech_input_button')));
@@ -186,7 +181,7 @@ void main() {
   ) async {
     final speech = FakeSpeechInputService(available: false);
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(speechInputService: speech)),
+      MaterialApp(home: HomeScreen(speechInputService: speech)),
     );
 
     await tester.tap(find.byKey(const Key('speech_input_button')));
@@ -202,7 +197,7 @@ void main() {
   ) async {
     final speech = FakeSpeechInputService(errorOnListen: true);
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(speechInputService: speech)),
+      MaterialApp(home: HomeScreen(speechInputService: speech)),
     );
 
     await tester.tap(find.byKey(const Key('speech_input_button')));
@@ -228,9 +223,6 @@ void main() {
 
   testWidgets('rejects empty input', (WidgetTester tester) async {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
-    await tester.tap(find.text('ダジャレを入力する'));
-    await tester.pumpAndSettle();
-
     await tester.tap(find.text('判定する！'));
     await tester.pump();
 
@@ -242,7 +234,7 @@ void main() {
   ) async {
     final response = Completer<DajareResult>();
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(judgeDajare: (_) => response.future)),
+      MaterialApp(home: HomeScreen(judgeDajare: (_) => response.future)),
     );
 
     await tester.enterText(find.byKey(const Key('dajare_input')), 'パンダがパンだ！');
@@ -279,7 +271,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: DajareInputScreen(
+        home: HomeScreen(
           judgeDajare: (_) async => throw Exception('internal details'),
         ),
       ),
@@ -289,8 +281,9 @@ void main() {
     await tester.tap(find.text('判定する！'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('もういちどためしてみてね！'), findsOneWidget);
+    expect(find.text('うまくできなかったみたい。もういちどためしてみてね！'), findsOneWidget);
     expect(find.textContaining('internal details'), findsNothing);
+    expect(find.text('パンダがパンだ！'), findsOneWidget);
   });
 
   testWidgets('shows a child-friendly rate-limit message', (
@@ -298,7 +291,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: DajareInputScreen(
+        home: HomeScreen(
           judgeDajare: (_) async => throw const DajareRateLimitedException(),
         ),
       ),
@@ -314,9 +307,6 @@ void main() {
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
-    await tester.tap(find.text('ダジャレを入力する'));
-    await tester.pumpAndSettle();
-
     await tester.enterText(
       find.byKey(const Key('dajare_input')),
       List.filled(81, 'あ').join(),
@@ -329,16 +319,46 @@ void main() {
 }
 
 class FakeSpeechInputService implements SpeechInputService {
-  FakeSpeechInputService({this.available = true, this.errorOnListen = false});
+  FakeSpeechInputService({
+    this.available = true,
+    this.errorOnListen = false,
+    this.ready,
+    this.stopping,
+  });
+
+  /// 設定後，`initialize` 會等它完成，用來模擬麥克風準備中。
+  final Future<void>? ready;
+
+  /// 設定後，`stop` 會等它完成，用來模擬停止需要時間。
+  final Future<void>? stopping;
 
   final bool available;
   final bool errorOnListen;
-  bool listenCalled = false;
+  int listenCount = 0;
+  int cancelCount = 0;
+  bool get listenCalled => listenCount > 0;
   bool stopCalled = false;
   SpeechTextCallback? _onResult;
   void Function()? _onListening;
   void Function()? _onDone;
   void Function()? _onNoSpeech;
+  void Function()? _onError;
+
+  /// 目前這次辨識的所有回呼，用來模擬停止後才到的事件。
+  ({
+    SpeechTextCallback result,
+    void Function() listening,
+    void Function() done,
+    void Function() noSpeech,
+    void Function() error,
+  })
+  get callbacks => (
+    result: _onResult!,
+    listening: _onListening!,
+    done: _onDone!,
+    noSpeech: _onNoSpeech!,
+    error: _onError!,
+  );
 
   @override
   Future<bool> initialize({
@@ -350,6 +370,8 @@ class FakeSpeechInputService implements SpeechInputService {
     _onListening = onListening;
     _onDone = onDone;
     _onNoSpeech = onNoSpeech;
+    _onError = onError;
+    await ready;
     return available;
   }
 
@@ -358,7 +380,7 @@ class FakeSpeechInputService implements SpeechInputService {
     if (errorOnListen) {
       throw Exception('error_permission');
     }
-    listenCalled = true;
+    listenCount++;
     _onResult = onResult;
     _onListening?.call();
   }
@@ -372,5 +394,11 @@ class FakeSpeechInputService implements SpeechInputService {
   @override
   Future<void> stop() async {
     stopCalled = true;
+    await stopping;
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancelCount++;
   }
 }

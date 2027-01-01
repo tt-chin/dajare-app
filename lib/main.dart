@@ -2,6 +2,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'screens/home_screen.dart';
 import 'screens/settings_screen.dart';
 import 'services/character_settings.dart';
 import 'services/sound_settings.dart';
@@ -61,12 +62,14 @@ class DajareApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'ダジャレアプリ',
+      title: '魔法ダジャレ',
       builder: (context, child) =>
           ReduceMotionScope(child: BackgroundMusic(child: child!)),
       debugShowCheckedModeBanner: false,
       theme: buildMagicTheme(),
-      home: SettingsScreen(isStartup: true, settings: characterSettings),
+      home: (characterSettings ?? CharacterSettings.instance).hasSavedSelection
+          ? const HomeScreen()
+          : SettingsScreen(isStartup: true, settings: characterSettings),
     );
   }
 }
