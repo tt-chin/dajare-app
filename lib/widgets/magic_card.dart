@@ -7,12 +7,20 @@ import 'selected_character.dart';
 enum MagicCardFrame {
   gold([MagicColors.sun, Color(0xFFE8960F)], MagicColors.gemEdge),
   pink([MagicColors.softPink, MagicColors.pink], MagicColors.deepPink),
-  aqua([MagicColors.softAqua, MagicColors.aqua], Color(0xFF2391A3));
+  // 水藍寶石在水藍框上不明顯，改用黃色。
+  aqua(
+    [MagicColors.softAqua, MagicColors.aqua],
+    Color(0xFF2391A3),
+    gem: MagicColors.sun,
+  );
 
-  const MagicCardFrame(this.colors, this.edge);
+  const MagicCardFrame(this.colors, this.edge, {this.gem = MagicColors.aqua});
 
   final List<Color> colors;
   final Color edge;
+
+  /// 與深粉交錯的寶石顏色。
+  final Color gem;
 }
 
 /// 有寶石邊框的魔法卡片；內容放在奶白底上，一般文字可以直接使用。
@@ -43,6 +51,33 @@ class MagicCard extends StatelessWidget {
   );
 }
 
+/// 沿著邊框繞一圈的寶石位置，間距約 28。
+///
+/// 從上緣中央開始，左右才會對稱；數量取偶數，接縫處顏色也能交錯。
+@visibleForTesting
+List<Offset> magicCardGems(Size size) {
+  const inset = _FramePainter.thickness / 2;
+  const radius = Radius.circular(28 - inset);
+  final rect = (Offset.zero & size).deflate(inset);
+  final path = Path()
+    ..moveTo(rect.center.dx, rect.top)
+    ..lineTo(rect.right - radius.x, rect.top)
+    ..arcToPoint(Offset(rect.right, rect.top + radius.y), radius: radius)
+    ..lineTo(rect.right, rect.bottom - radius.y)
+    ..arcToPoint(Offset(rect.right - radius.x, rect.bottom), radius: radius)
+    ..lineTo(rect.left + radius.x, rect.bottom)
+    ..arcToPoint(Offset(rect.left, rect.bottom - radius.y), radius: radius)
+    ..lineTo(rect.left, rect.top + radius.y)
+    ..arcToPoint(Offset(rect.left + radius.x, rect.top), radius: radius)
+    ..close();
+  final metric = path.computeMetrics().first;
+  final count = (metric.length / 28 / 2).round() * 2;
+  return [
+    for (var i = 0; i < count; i++)
+      metric.getTangentForOffset(metric.length * i / count)!.position,
+  ];
+}
+
 class _FramePainter extends CustomPainter {
   const _FramePainter(this.frame);
 
@@ -66,20 +101,14 @@ class _FramePainter extends CustomPainter {
           ).createShader(bounds),
       );
 
-    // 上下邊框中央各三顆寶石。
-    final middle = bounds.deflate(thickness / 2);
-    for (final y in [middle.top, middle.bottom]) {
-      for (final (index, offset) in const [-28.0, 0.0, 28.0].indexed) {
-        final center = Offset(middle.center.dx + offset, y);
-        canvas
-          ..drawCircle(center, 5, Paint()..color = Colors.white)
-          ..drawCircle(
-            center,
-            3.5,
-            Paint()
-              ..color = index == 1 ? MagicColors.deepPink : MagicColors.aqua,
-          );
-      }
+    for (final (index, center) in magicCardGems(size).indexed) {
+      canvas
+        ..drawCircle(center, 5, Paint()..color = Colors.white)
+        ..drawCircle(
+          center,
+          3.5,
+          Paint()..color = index.isEven ? MagicColors.deepPink : frame.gem,
+        );
     }
   }
 

@@ -143,6 +143,78 @@ void main() {
     expect(b.bottom, lessThanOrEqualTo(812));
   });
 
+  test('gems surround the whole card evenly and symmetrically', () {
+    // サウンド、短的図鑑卡片、長的図鑑卡片、平板寬度。
+    for (final size in const [
+      Size(343, 96),
+      Size(343, 150),
+      Size(343, 640),
+      Size(480, 300),
+    ]) {
+      final gems = magicCardGems(size);
+      expect(gems.length.isEven, isTrue);
+      bool near(double a, double b) => (a - b).abs() < .5;
+      expect(gems.where((gem) => near(gem.dy, 4)), isNotEmpty);
+      expect(gems.where((gem) => near(gem.dy, size.height - 4)), isNotEmpty);
+      expect(gems.where((gem) => near(gem.dx, 4)), isNotEmpty);
+      expect(gems.where((gem) => near(gem.dx, size.width - 4)), isNotEmpty);
+      for (final (index, gem) in gems.indexed) {
+        final next = gems[(index + 1) % gems.length];
+        // 每顆都要落在邊框中線（內縮 4、圓角半徑 24）上。
+        final corner = Offset(
+          gem.dx.clamp(28, size.width - 28),
+          gem.dy.clamp(28, size.height - 28),
+        );
+        expect((gem - corner).distance, closeTo(24, .5));
+        // 圓角上的直線距離會比沿著邊框的間距短一點。
+        expect((next - gem).distance, inInclusiveRange(20, 33));
+        expect(
+          gems.any(
+            (other) =>
+                near(other.dx, size.width - gem.dx) && near(other.dy, gem.dy),
+          ),
+          isTrue,
+          reason: '$size $gem',
+        );
+      }
+    }
+  });
+
+  testWidgets('every gem is painted in alternating colours', (tester) async {
+    for (final frame in MagicCardFrame.values) {
+      await tester.pumpWidget(
+        _app(
+          Center(
+            child: MagicCard(
+              frame: frame,
+              child: const SizedBox(width: 300, height: 100),
+            ),
+          ),
+        ),
+      );
+      final gems = magicCardGems(tester.getSize(find.byType(MagicCard)));
+      final pattern = paints;
+      for (final (index, gem) in gems.indexed) {
+        pattern
+          ..circle(x: gem.dx, y: gem.dy, color: Colors.white)
+          ..circle(
+            x: gem.dx,
+            y: gem.dy,
+            color: index.isEven ? MagicColors.deepPink : frame.gem,
+          );
+      }
+      expect(
+        find
+            .descendant(
+              of: find.byType(MagicCard),
+              matching: find.byType(CustomPaint),
+            )
+            .first,
+        pattern,
+      );
+    }
+  });
+
   testWidgets('topic card lines up with the buttons for a short topic', (
     tester,
   ) async {
