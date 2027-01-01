@@ -53,4 +53,11 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 - `flutter run` 斷線後若 app 繼續執行，debug build 會當掉（SIGBUS、KERN_CODESIGN_ERROR）；請保持 debugger 連線，或使用 `--release` 進行不接線的測試。
 - TestFlight：build 1.0.0 (3) 已於 2026-09-19 從 Xcode Organizer 以「TestFlight Internal Only」上傳，包含新版角色立繪與 4 秒評分動畫循環（前一版為 build 1.0.0 (2)）。IPA 約 122MB，主要來自角色立繪（每張約 5MB）（bundle ID `com.ttchin.dajareApp`，Cloud Managed Apple Distribution 簽章）。上傳前先在裝置上驗證 release build。Info.plist 已加入 `ITSAppUsesNonExemptEncryption = false`。launch image 仍是 Flutter 預設的佔位圖。team 中有一個先前嘗試時留下、未使用的 App ID `com.rtsai.dajareApp`。
 
+## Task 16 進度
+- 已實作，等待審查：主題集中在 `lib/theme/magic_theme.dart`；主要按鈕改為黃色立體樣式。既有畫面只換新主題，版面與導覽不變。
+- `HeartGem`、`MagicSparkles`（`lib/widgets/magic_effects.dart`）已完成，但尚未放進任何畫面，由 Task 17、19 使用。緞帶、光環與文字光球留到 Task 19。
+- 亮粉 `#FF4F9F` 與墨色、白色文字的對比都低於 4.5:1，只用於裝飾與邊框，不放一般文字。
+- iOS「減少動態效果」由 `ReduceMotionScope` 併入 `MediaQuery.disableAnimationsOf`，現有的判定與結果動畫也會生效。
+- 尚未驗證：實機外觀、實機開關「減少動態效果」、特效效能（放進畫面後才能量測）。
+
 當被要求執行 `Task XX` 時：閱讀相關規格、檢查 repo、只實作 XX、執行檢查、回報變更的檔案/指令/結果/手動步驟，然後停止。
