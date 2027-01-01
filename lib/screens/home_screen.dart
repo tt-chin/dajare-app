@@ -42,6 +42,9 @@ class _HomeScreenState extends State<HomeScreen> {
   _SpeechInputState _speechState = _SpeechInputState.idle;
   bool _hasSpeechText = false;
 
+  /// 每次語音辨識的編號。停止後仍可能收到先前的回呼，編號不符就忽略。
+  int _speechSession = 0;
+
   @override
   void initState() {
     super.initState();
@@ -51,7 +54,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
-    unawaited(_speechInputService.stop());
+    _stopSpeechInput();
     _controller.dispose();
     super.dispose();
   }
@@ -72,9 +75,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted && word != null) setState(() => _topicWord = word);
   }
 
-  /// 停止聆聽；呼叫端負責 setState。
+  /// 送出判定或離開畫面時停止聆聽，並忽略之後才到的回呼；呼叫端負責 setState。
   void _stopSpeechInput() {
-    unawaited(_speechInputService.stop());
+    _speechSession++;
+    unawaited(_speechInputService.cancel());
     if (_speechState == _SpeechInputState.initializing ||
         _speechState == _SpeechInputState.listening) {
       _speechState = _speechStateAfterListening;
@@ -94,15 +98,20 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  bool _isCurrentSpeech(int session) => mounted && session == _speechSession;
+
   Future<void> _toggleSpeechInput() async {
     if (_speechState == _SpeechInputState.listening) {
+      // 手動停止不換編號，最後一次辨識結果才不會遺失。
+      final session = _speechSession;
       await _speechInputService.stop();
-      if (mounted) {
+      if (_isCurrentSpeech(session)) {
         _setSpeechState(_speechStateAfterListening);
       }
       return;
     }
 
+    final session = ++_speechSession;
     setState(() {
       _speechState = _SpeechInputState.initializing;
       _hasSpeechText = false;
@@ -114,43 +123,48 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final available = await _speechInputService.initialize(
         onListening: () {
-          if (mounted) {
+          if (_isCurrentSpeech(session)) {
             _setSpeechState(_SpeechInputState.listening);
+          } else if (_speechState != _SpeechInputState.initializing &&
+              _speechState != _SpeechInputState.listening) {
+            // 離開時麥克風還沒啟動，先前的取消沒有作用，所以再取消一次。
+            unawaited(_speechInputService.cancel());
           }
         },
         onDone: () {
-          if (mounted && _speechState == _SpeechInputState.listening) {
+          if (_isCurrentSpeech(session) &&
+              _speechState == _SpeechInputState.listening) {
             _setSpeechState(_speechStateAfterListening);
           }
         },
         onNoSpeech: () {
-          if (mounted &&
+          if (_isCurrentSpeech(session) &&
               !_hasSpeechText &&
               (_speechState == _SpeechInputState.listening ||
                   _speechState == _SpeechInputState.idle)) {
             _setSpeechState(_SpeechInputState.noSpeech);
           }
         },
-        onError: _showSpeechFallback,
+        onError: () => _showSpeechFallback(session),
       );
-      if (!mounted) {
-        return;
-      }
-      if (!available) {
-        _showSpeechFallback();
-        return;
-      }
       // 準備麥克風時已離開畫面或送出判定，就不再開始聆聽。
+      if (!_isCurrentSpeech(session)) return;
+      if (!available) {
+        _showSpeechFallback(session);
+        return;
+      }
       if (_speechState != _SpeechInputState.initializing) return;
 
-      await _speechInputService.listen(onResult: _applyRecognizedText);
+      await _speechInputService.listen(
+        onResult: (text) => _applyRecognizedText(session, text),
+      );
     } catch (_) {
-      _showSpeechFallback();
+      _showSpeechFallback(session);
     }
   }
 
-  void _applyRecognizedText(String recognizedText) {
-    if (!mounted || recognizedText.trim().isEmpty) {
+  void _applyRecognizedText(int session, String recognizedText) {
+    if (!_isCurrentSpeech(session) || recognizedText.trim().isEmpty) {
       return;
     }
 
@@ -177,8 +191,8 @@ class _HomeScreenState extends State<HomeScreen> {
   _SpeechInputState get _speechStateAfterListening =>
       _hasSpeechText ? _SpeechInputState.recognized : _SpeechInputState.idle;
 
-  void _showSpeechFallback() {
-    if (!mounted) {
+  void _showSpeechFallback(int session) {
+    if (!_isCurrentSpeech(session)) {
       return;
     }
     _setSpeechState(_SpeechInputState.unavailable);

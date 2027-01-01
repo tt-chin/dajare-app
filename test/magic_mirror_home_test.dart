@@ -256,10 +256,10 @@ void main() {
     await tester.pump();
     speech.emitResult('ふとんがふっとんだ');
     await tester.pumpAndSettle();
-    expect(speech.stopCalled, isFalse);
+    expect(speech.cancelCount, 0);
     await tester.tap(_judge);
     await tester.pump();
-    expect(speech.stopCalled, isTrue);
+    expect(speech.cancelCount, 1);
     response.complete(_result);
     await tester.pumpAndSettle();
   });
@@ -279,6 +279,212 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsOneWidget);
     expect(speech.listenCalled, isFalse);
+  });
+
+  String inputText(WidgetTester tester) =>
+      tester.widget<TextField>(_input).controller!.text;
+
+  void expectNoSpeechMessage() {
+    for (final name in ['listening', 'unavailable', 'no_speech']) {
+      expect(find.byKey(Key('speech_${name}_message')), findsNothing);
+    }
+    expect(find.text('声で入れる'), findsOneWidget);
+  }
+
+  testWidgets('late speech callbacks after submitting are ignored', (
+    tester,
+  ) async {
+    final speech = FakeSpeechInputService();
+    final response = Completer<DajareResult>();
+    await tester.pumpWidget(
+      _app(
+        HomeScreen(
+          speechInputService: speech,
+          judgeDajare: (_) => response.future,
+        ),
+      ),
+    );
+    await tester.tap(_speech);
+    await tester.pump();
+    speech.emitResult('ふとんがふっとんだ');
+    await tester.pumpAndSettle();
+    await tester.tap(_judge);
+    await tester.pump();
+    speech.callbacks
+      ..listening()
+      ..result('おそい文字')
+      ..error();
+    response.completeError(Exception('offline'));
+    await tester.pumpAndSettle();
+    // 失敗後回到變身鏡，再收到一次也不能改變。
+    speech.callbacks
+      ..result('おそい文字')
+      ..error();
+    await tester.pumpAndSettle();
+    expect(inputText(tester), 'ふとんがふっとんだ');
+    expect(find.byKey(const Key('speech_listening_message')), findsNothing);
+    expect(find.byKey(const Key('speech_unavailable_message')), findsNothing);
+    expect(find.text('うまくできなかったみたい。もういちどためしてみてね！'), findsOneWidget);
+  });
+
+  testWidgets('late speech callbacks on another screen are ignored', (
+    tester,
+  ) async {
+    final speech = FakeSpeechInputService();
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.enterText(_input, 'もとの文字');
+    await tester.tap(_speech);
+    await tester.pump();
+    await tester.ensureVisible(find.text('せってい'));
+    await tester.tap(find.text('せってい'));
+    await tester.pumpAndSettle();
+    speech.callbacks
+      ..result('おそい文字')
+      ..listening()
+      ..error();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(inputText(tester), 'もとの文字');
+    expectNoSpeechMessage();
+    speech.callbacks.noSpeech();
+    await tester.pumpAndSettle();
+    expectNoSpeechMessage();
+  });
+
+  testWidgets('a failed mic setup after leaving shows no error', (
+    tester,
+  ) async {
+    final ready = Completer<void>();
+    final speech = FakeSpeechInputService(ready: ready.future);
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.tap(_speech);
+    await tester.pump();
+    await tester.ensureVisible(find.text('せってい'));
+    await tester.tap(find.text('せってい'));
+    await tester.pump();
+    ready.completeError(Exception('error_permission'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expectNoSpeechMessage();
+  });
+
+  testWidgets('a mic that starts after leaving is stopped again', (
+    tester,
+  ) async {
+    final speech = FakeSpeechInputService();
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.tap(_speech);
+    await tester.pump();
+    await tester.ensureVisible(find.text('せってい'));
+    await tester.tap(find.text('せってい'));
+    await tester.pumpAndSettle();
+    final stops = speech.cancelCount;
+    speech.callbacks.listening();
+    expect(speech.cancelCount, stops + 1);
+
+    // 整個畫面關閉後也一樣。
+    await tester.pumpWidget(const SizedBox());
+    final stopsAfterDispose = speech.cancelCount;
+    speech.callbacks.listening();
+    expect(speech.cancelCount, stopsAfterDispose + 1);
+  });
+
+  testWidgets('a late start does not stop the new session', (tester) async {
+    final speech = FakeSpeechInputService();
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.tap(_speech);
+    await tester.pump();
+    final previous = speech.callbacks;
+    await tester.tap(_speech);
+    await tester.pumpAndSettle();
+    await tester.tap(_speech);
+    await tester.pumpAndSettle();
+    final stops = speech.cancelCount;
+    previous.listening();
+    expect(speech.cancelCount, stops);
+  });
+
+  testWidgets('only the newest of two overlapping starts listens', (
+    tester,
+  ) async {
+    final ready = Completer<void>();
+    final speech = FakeSpeechInputService(ready: ready.future);
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.tap(_speech);
+    await tester.pump();
+    await tester.ensureVisible(find.text('せってい'));
+    await tester.tap(find.text('せってい'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(_speech);
+    await tester.pump();
+    ready.complete();
+    await tester.pumpAndSettle();
+    expect(speech.listenCount, 1);
+    speech.emitResult('あたらしい文字');
+    await tester.pumpAndSettle();
+    expect(inputText(tester), 'あたらしい文字');
+    expect(find.byKey(const Key('speech_listening_message')), findsOneWidget);
+  });
+
+  testWidgets('a slow manual stop does not change a later state', (
+    tester,
+  ) async {
+    final stopping = Completer<void>();
+    final speech = FakeSpeechInputService(stopping: stopping.future);
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.tap(_speech);
+    await tester.pump();
+    final first = speech.callbacks;
+    await tester.tap(_speech);
+    await tester.pump();
+    first.done();
+    await tester.pumpAndSettle();
+    await tester.tap(_speech);
+    await tester.pumpAndSettle();
+    stopping.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('speech_listening_message')), findsOneWidget);
+  });
+
+  testWidgets('callbacks of the previous session do not affect a new one', (
+    tester,
+  ) async {
+    final speech = FakeSpeechInputService();
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.tap(_speech);
+    await tester.pump();
+    final previous = speech.callbacks;
+    await tester.tap(_speech);
+    await tester.pumpAndSettle();
+    await tester.tap(_speech);
+    await tester.pumpAndSettle();
+    speech.emitResult('あたらしい文字');
+    previous
+      ..result('まえの文字')
+      ..done()
+      ..noSpeech()
+      ..error();
+    await tester.pumpAndSettle();
+    expect(inputText(tester), 'あたらしい文字');
+    expect(find.byKey(const Key('speech_listening_message')), findsOneWidget);
+  });
+
+  testWidgets('the last result after stopping by hand is kept', (tester) async {
+    final speech = FakeSpeechInputService();
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.tap(_speech);
+    await tester.pump();
+    speech.emitResult('ふとんが');
+    await tester.pumpAndSettle();
+    await tester.tap(_speech);
+    await tester.pumpAndSettle();
+    speech.emitResult('ふとんがふっとんだ');
+    await tester.pumpAndSettle();
+    expect(inputText(tester), 'ふとんがふっとんだ');
   });
 
   testWidgets('tapping the background closes the keyboard', (tester) async {
@@ -345,7 +551,7 @@ void main() {
     await tester.tap(find.text('せってい'));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScreen), findsOneWidget);
-    expect(speech.stopCalled, isTrue);
+    expect(speech.cancelCount, 1);
 
     await tester.pageBack();
     await tester.pumpAndSettle();

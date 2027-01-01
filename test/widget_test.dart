@@ -323,19 +323,42 @@ class FakeSpeechInputService implements SpeechInputService {
     this.available = true,
     this.errorOnListen = false,
     this.ready,
+    this.stopping,
   });
 
   /// 設定後，`initialize` 會等它完成，用來模擬麥克風準備中。
   final Future<void>? ready;
 
+  /// 設定後，`stop` 會等它完成，用來模擬停止需要時間。
+  final Future<void>? stopping;
+
   final bool available;
   final bool errorOnListen;
-  bool listenCalled = false;
+  int listenCount = 0;
+  int cancelCount = 0;
+  bool get listenCalled => listenCount > 0;
   bool stopCalled = false;
   SpeechTextCallback? _onResult;
   void Function()? _onListening;
   void Function()? _onDone;
   void Function()? _onNoSpeech;
+  void Function()? _onError;
+
+  /// 目前這次辨識的所有回呼，用來模擬停止後才到的事件。
+  ({
+    SpeechTextCallback result,
+    void Function() listening,
+    void Function() done,
+    void Function() noSpeech,
+    void Function() error,
+  })
+  get callbacks => (
+    result: _onResult!,
+    listening: _onListening!,
+    done: _onDone!,
+    noSpeech: _onNoSpeech!,
+    error: _onError!,
+  );
 
   @override
   Future<bool> initialize({
@@ -347,6 +370,7 @@ class FakeSpeechInputService implements SpeechInputService {
     _onListening = onListening;
     _onDone = onDone;
     _onNoSpeech = onNoSpeech;
+    _onError = onError;
     await ready;
     return available;
   }
@@ -356,7 +380,7 @@ class FakeSpeechInputService implements SpeechInputService {
     if (errorOnListen) {
       throw Exception('error_permission');
     }
-    listenCalled = true;
+    listenCount++;
     _onResult = onResult;
     _onListening?.call();
   }
@@ -370,5 +394,11 @@ class FakeSpeechInputService implements SpeechInputService {
   @override
   Future<void> stop() async {
     stopCalled = true;
+    await stopping;
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancelCount++;
   }
 }
