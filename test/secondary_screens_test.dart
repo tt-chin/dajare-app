@@ -157,6 +157,71 @@ void main() {
     }
   });
 
+  testWidgets('score sits on a solid high-contrast label and grows', (
+    tester,
+  ) async {
+    final score = find.byKey(const Key('collection_score'));
+    // 第二個值是分數直接放在愛心裡時，3 倍文字的高度。
+    for (final (size, heightInsideHeart) in [
+      (const Size(375, 812), 55.5),
+      (const Size(320, 568), 45.4),
+    ]) {
+      tester.view.physicalSize = size;
+      var previous = 0.0;
+      for (final scale in [1.0, 2.0, 3.0]) {
+        await tester.pumpWidget(
+          _app(
+            CollectionScreen(loadEntries: () async => [_entry(100, 'legend')]),
+            textScale: scale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final shape =
+            tester.widget<DecoratedBox>(score).decoration as ShapeDecoration;
+        final text = tester.renderObject<RenderParagraph>(find.text('100点'));
+        expect(
+          contrast(text.text.style!.color!, shape.color!),
+          greaterThanOrEqualTo(4.5),
+        );
+        final label = tester.getRect(score);
+        final number = tester.getRect(find.text('100点'));
+        final card = tester.getRect(
+          find.byKey(const Key('collection_entry_0')),
+        );
+        expect(label.contains(number.topLeft), isTrue);
+        expect(label.contains(number.bottomRight), isTrue);
+        // 不碰到 8dp 的卡片邊框。
+        expect(label.left, greaterThanOrEqualTo(card.left + 8));
+        expect(label.right, lessThanOrEqualTo(card.right - 8));
+        expect(label.overlaps(tester.getRect(find.text('パンダがパンだ！'))), isFalse);
+        expect(number.height, greaterThanOrEqualTo(previous));
+        previous = number.height;
+        await tester.pumpWidget(const SizedBox());
+      }
+      expect(previous, greaterThan(heightInsideHeart * 1.2), reason: '$size');
+    }
+  });
+
+  testWidgets('score label is painted over the heart', (tester) async {
+    final boundary = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: boundary,
+        child: _app(
+          CollectionScreen(loadEntries: () async => [_entry(20, 'cold')]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pixel = await _paintedPixels(tester, boundary);
+    final label = tester.getRect(find.byKey(const Key('collection_score')));
+    // 兩位數的膠囊比愛心窄，數字左側的留白下方就是愛心。
+    expect(
+      pixel(label.left.round() + 6, label.center.dy.round()),
+      MagicColors.deepPink,
+    );
+  });
+
   testWidgets('entry text and score do not overlap at any text size', (
     tester,
   ) async {

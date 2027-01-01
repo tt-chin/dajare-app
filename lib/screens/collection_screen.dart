@@ -475,7 +475,9 @@ class _DajareEntryCardState extends State<_DajareEntryCard> {
   }
 }
 
-/// 顯示分數的愛心寶石。
+/// 愛心寶石與分數。
+///
+/// 分數放在深粉色膠囊上，對比不受寶石切面影響；放大文字時膠囊可以比愛心寬。
 class _ScoreGem extends StatelessWidget {
   const _ScoreGem({required this.score, required this.size});
 
@@ -483,35 +485,38 @@ class _ScoreGem extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => HeartGem(
-    size: size,
-    child: Padding(
-      // 愛心的視覺中心比方形中心高；左右留白避免 100 点碰到金框。
-      padding: EdgeInsets.fromLTRB(size * .14, 0, size * .14, size * .14),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(
-          '$score点',
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-            color: Colors.white,
-            // 深粉描邊，讓白字在淺色切面上也清楚。
-            shadows: [
-              for (final offset in const [
-                Offset(-1.5, 0),
-                Offset(1.5, 0),
-                Offset(0, -1.5),
-                Offset(0, 1.5),
-                Offset(-1, -1),
-                Offset(1, -1),
-                Offset(-1, 1),
-                Offset(1, 1),
-              ])
-                Shadow(color: MagicColors.deepPink, offset: offset),
-            ],
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.center,
+    children: [
+      HeartGem(size: size),
+      Padding(
+        // 愛心的視覺中心比方形中心高。
+        padding: EdgeInsets.only(bottom: size * .14),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: DecoratedBox(
+            key: const Key('collection_score'),
+            decoration: const ShapeDecoration(
+              color: MagicColors.deepPink,
+              // 圓角固定，放大時才不會切到數字。
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.all(Radius.circular(18)),
+                side: BorderSide(color: MagicColors.gemRim, width: 2),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+              child: Text(
+                '$score点',
+                style: Theme.of(
+                  context,
+                ).textTheme.headlineMedium?.copyWith(color: Colors.white),
+              ),
+            ),
           ),
         ),
       ),
-    ),
+    ],
   );
 }
 
