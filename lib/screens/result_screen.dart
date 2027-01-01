@@ -51,7 +51,7 @@ class _ResultScreenState extends State<ResultScreen> {
                       margin: EdgeInsets.zero,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
+                          horizontal: 12,
                           vertical: 8,
                         ),
                         child: Text(

@@ -3,8 +3,10 @@ import 'dart:ui' as ui;
 import 'package:dajare_app/models/character_presentation.dart';
 import 'package:dajare_app/models/daily_topic.dart';
 import 'package:dajare_app/models/dajare_entry.dart';
+import 'package:dajare_app/models/dajare_result.dart';
 import 'package:dajare_app/screens/collection_screen.dart';
 import 'package:dajare_app/screens/daily_topic_screen.dart';
+import 'package:dajare_app/screens/result_screen.dart';
 import 'package:dajare_app/screens/settings_screen.dart';
 import 'package:dajare_app/services/character_settings.dart';
 import 'package:dajare_app/services/sound_settings.dart';
@@ -370,6 +372,16 @@ void main() {
       const DailyTopicScreen(),
       CollectionScreen(loadEntries: () async => []),
       SettingsScreen(settings: CharacterSettings(write: (_) async {})),
+      const ResultScreen(
+        result: DajareResult(
+          isDajare: true,
+          score: 92,
+          level: 'genius',
+          word1: 'パンダ',
+          word2: 'パンだ',
+          comment: 'いいね！',
+        ),
+      ),
     ]) {
       await tester.pumpWidget(_app(screen));
       await tester.pumpAndSettle();
