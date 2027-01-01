@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../models/character_presentation.dart';
@@ -43,142 +45,437 @@ class _CollectionScreenState extends State<CollectionScreen> {
   Widget build(BuildContext context) {
     return MagicScaffold(
       title: 'ダジャレ図鑑',
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                color: MagicColors.milk,
-                borderRadius: BorderRadius.all(Radius.circular(16)),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Text(
-                  'ダジャレ図鑑には、新しいものから100件まで保存されます。',
-                  key: const Key('collection_retention_notice'),
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: FutureBuilder<List<DajareEntry>>(
-              future: _entries,
-              builder: (context, snapshot) {
-                if (snapshot.connectionState != ConnectionState.done) {
-                  return const _CollectionLoading();
-                }
-                if (snapshot.hasError) {
-                  return _CollectionError(onRetry: _retry);
-                }
+      child: FutureBuilder<List<DajareEntry>>(
+        future: _entries,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const _BelowNotice(child: _CollectionLoading());
+          }
+          if (snapshot.hasError) {
+            return _BelowNotice(child: _CollectionError(onRetry: _retry));
+          }
 
-                final entries = snapshot.data ?? const [];
-                if (entries.isEmpty) {
-                  return _CollectionEmpty(
-                    onCreate: () => Navigator.of(context).pop(),
-                  );
-                }
+          final entries = snapshot.data ?? const [];
+          if (entries.isEmpty) {
+            return _BelowNotice(
+              child: _CollectionEmpty(
+                onCreate: () => Navigator.of(context).pop(),
+              ),
+            );
+          }
 
-                return ListView.separated(
-                  key: const Key('collection_list'),
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                  itemCount: entries.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 14),
-                  itemBuilder: (context, index) =>
-                      _DajareEntryCard(entry: entries[index], index: index),
-                );
-              },
-            ),
-          ),
-        ],
+          return _CollectionCarousel(entries: entries);
+        },
       ),
     );
   }
 }
 
-class _DajareEntryCard extends StatelessWidget {
+/// 保存件數的說明，以及填滿剩下高度的 [child]。
+///
+/// 橫向或放大文字而空間不足時，整個區域可以捲動。
+class _BelowNotice extends StatefulWidget {
+  const _BelowNotice({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_BelowNotice> createState() => _BelowNoticeState();
+}
+
+class _BelowNoticeState extends State<_BelowNotice> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// [child] 裡的內容捲到底後，接著捲動整個區域；Flutter 不會自動接續。
+  bool _continueScroll(OverscrollNotification notification) {
+    if (notification.metrics.axis == Axis.vertical) {
+      final position = _scroll.position;
+      _scroll.jumpTo(
+        (position.pixels + notification.overscroll).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomScrollView(
+    controller: _scroll,
+    slivers: [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              color: MagicColors.milk,
+              borderRadius: BorderRadius.all(Radius.circular(16)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Text(
+                'ダジャレ図鑑には、新しいものから100件まで保存されます。',
+                key: const Key('collection_retention_notice'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ),
+        ),
+      ),
+      SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final screen = constraints.viewportMainAxisExtent;
+          return SliverToBoxAdapter(
+            child: SizedBox(
+              height: math.max(
+                screen - constraints.precedingScrollExtent,
+                // 不超過可見高度，捲到底時才能看到完整的卡片。
+                math.min(MediaQuery.textScalerOf(context).scale(280), screen),
+              ),
+              child: NotificationListener<OverscrollNotification>(
+                onNotification: _continueScroll,
+                child: widget.child,
+              ),
+            ),
+          );
+        },
+      ),
+    ],
+  );
+}
+
+/// 左右滑動的收藏卡。不自動輪播，讓孩子照自己的速度讀。
+class _CollectionCarousel extends StatefulWidget {
+  const _CollectionCarousel({required this.entries});
+
+  final List<DajareEntry> entries;
+
+  @override
+  State<_CollectionCarousel> createState() => _CollectionCarouselState();
+}
+
+class _CollectionCarouselState extends State<_CollectionCarousel> {
+  PageController? _controller;
+  double? _width;
+  int _index = 0;
+
+  /// 進行中的箭頭動畫數；連續點按時以目標張數為準，不受途中經過的卡片影響。
+  int _arrowMoves = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final width = MediaQuery.sizeOf(context).width;
+    if (width == _width) return;
+    _width = width;
+    final old = _controller;
+    // 兩側露出前後卡片的邊緣；平板與橫向時卡片不會過寬。
+    _controller = PageController(
+      initialPage: _index,
+      viewportFraction: (400 / width).clamp(.3, .8),
+    );
+    if (old == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      old.dispose();
+      // 移動途中旋轉時，動畫仍以舊尺寸計算目的地，所以直接對齊。
+      if (mounted) _controller!.jumpToPage(_index);
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller!.dispose();
+    super.dispose();
+  }
+
+  Future<void> _move(int step) async {
+    final controller = _controller!;
+    final target = _index + step;
+    setState(() => _index = target);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.jumpToPage(target);
+      return;
+    }
+    _arrowMoves++;
+    await controller.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOutCubic,
+    );
+    _arrowMoves--;
+    // 動畫途中被手指停住時，改以實際停留的卡片為準。
+    if (mounted && _arrowMoves == 0) {
+      setState(() => _index = _controller!.page!.round());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller!;
+    final count = widget.entries.length;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
+    return Column(
+      children: [
+        Expanded(
+          child: _BelowNotice(
+            child: PageView.builder(
+              key: const Key('collection_carousel'),
+              controller: controller,
+              itemCount: count,
+              onPageChanged: (index) {
+                if (_arrowMoves == 0) setState(() => _index = index);
+              },
+              itemBuilder: (context, index) {
+                final card = Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 8,
+                  ),
+                  // 螢幕閱讀器只讀中間的卡片，其他卡片用箭頭或滑動切換。
+                  child: ExcludeSemantics(
+                    excluding: index != _index,
+                    child: _DajareEntryCard(
+                      entry: widget.entries[index],
+                      index: index,
+                    ),
+                  ),
+                );
+                if (reduceMotion) return card;
+                return AnimatedBuilder(
+                  animation: controller,
+                  child: RepaintBoundary(child: card),
+                  builder: (context, child) {
+                    final page = controller.position.haveDimensions
+                        ? controller.page!
+                        : _index.toDouble();
+                    final offset = (index - page).clamp(-1.0, 1.0);
+                    return Transform(
+                      key: Key('collection_transform_$index'),
+                      // 以靠近中間的一側為軸心，兩側的卡片才會留在畫面內。
+                      alignment: offset > 0
+                          ? Alignment.centerLeft
+                          : Alignment.centerRight,
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, .0012)
+                        ..rotateY(-offset * .5)
+                        ..scaleByDouble(
+                          1 - offset.abs() * .12,
+                          1 - offset.abs() * .12,
+                          1,
+                          1,
+                        ),
+                      child: child,
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _ArrowButton(
+                key: const Key('collection_previous'),
+                icon: Icons.arrow_back_rounded,
+                label: 'まえのダジャレ',
+                onPressed: _index > 0 ? () => _move(-1) : null,
+              ),
+              Flexible(
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: MagicColors.milk,
+                    borderRadius: BorderRadius.all(Radius.circular(20)),
+                  ),
+                  // 換卡片後，螢幕閱讀器會讀出目前張數。
+                  child: Semantics(
+                    liveRegion: true,
+                    // 維持一行，放大文字時才不會擠掉卡片的高度。
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '${_index + 1} / $count',
+                        key: const Key('collection_position'),
+                        semanticsLabel: '$countまいのうち、${_index + 1}まいめ',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              _ArrowButton(
+                key: const Key('collection_next'),
+                icon: Icons.arrow_forward_rounded,
+                label: 'つぎのダジャレ',
+                onPressed: _index < count - 1 ? () => _move(1) : null,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ArrowButton extends StatelessWidget {
+  const _ArrowButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton.filled(
+    icon: Icon(icon, size: 30),
+    tooltip: label,
+    onPressed: onPressed,
+    style: IconButton.styleFrom(
+      fixedSize: const Size.square(56),
+      backgroundColor: MagicColors.buttonBottom,
+      foregroundColor: MagicColors.ink,
+      disabledBackgroundColor: MagicColors.disabledFill,
+      disabledForegroundColor: MagicColors.disabledText,
+    ),
+  );
+}
+
+class _DajareEntryCard extends StatefulWidget {
   const _DajareEntryCard({required this.entry, required this.index});
 
   final DajareEntry entry;
   final int index;
 
   @override
-  Widget build(BuildContext context) {
-    final reaction = CharacterPresentation.reactionForLevel(entry.level);
-    final date = '${entry.createdAt.month}/${entry.createdAt.day}';
+  State<_DajareEntryCard> createState() => _DajareEntryCardState();
+}
 
+class _DajareEntryCardState extends State<_DajareEntryCard> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entry = widget.entry;
+    final reaction = CharacterPresentation.reactionForLevel(entry.level);
     final textTheme = Theme.of(context).textTheme;
     final textScale = MediaQuery.textScalerOf(context).scale(10) / 10;
-    final gem = _ScoreGem(score: entry.score, size: 84 * textScale.clamp(1, 2));
-    final details = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (reaction == CharacterReaction.legend)
-          ExcludeSemantics(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var i = 0; i < 3; i++)
-                  const Icon(Icons.star_rounded, color: MagicColors.gemEdge),
-              ],
-            ),
-          ),
-        Text(entry.submittedText, style: textTheme.titleLarge),
-        const SizedBox(height: 6),
-        Text(
-          CharacterPresentation.reactionLabel(reaction),
-          style: textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-            color: MagicColors.deepPink,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(entry.comment, style: textTheme.bodyLarge),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Text(
-            date,
-            key: Key('collection_entry_date_$index'),
-            style: textTheme.bodyMedium,
-          ),
-        ),
-      ],
-    );
 
-    return MagicCard(
-      key: Key('collection_entry_$index'),
-      frame: switch (reaction) {
-        CharacterReaction.legend => MagicCardFrame.gold,
-        CharacterReaction.genius => MagicCardFrame.aqua,
-        _ => MagicCardFrame.pink,
-      },
-      padding: const EdgeInsets.all(14),
-      // 放大文字時改成直排，詞句才有足夠寬度。
-      child: textScale > 1.3
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(child: gem),
-                details,
-              ],
-            )
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                gem,
-                const SizedBox(width: 12),
-                Expanded(child: details),
-              ],
+    return Center(
+      child: ConstrainedBox(
+        // 一般文字時卡片同高；放大文字時用滿高度。
+        constraints: BoxConstraints(maxHeight: 460 * textScale),
+        child: MagicCard(
+          key: Key('collection_entry_${widget.index}'),
+          frame: switch (reaction) {
+            CharacterReaction.legend => MagicCardFrame.gold,
+            CharacterReaction.genius => MagicCardFrame.aqua,
+            _ => MagicCardFrame.pink,
+          },
+          padding: EdgeInsets.zero,
+          child: LayoutBuilder(
+            builder: (context, constraints) => Scrollbar(
+              // 內容放不下時顯示捲軸，才知道下面還有文字。
+              controller: _scroll,
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
+                controller: _scroll,
+                padding: const EdgeInsets.all(16),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: constraints.maxHeight - 32,
+                    minWidth: double.infinity,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (reaction == CharacterReaction.legend)
+                        ExcludeSemantics(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              for (var i = 0; i < 3; i++)
+                                const Icon(
+                                  Icons.star_rounded,
+                                  size: 32,
+                                  color: MagicColors.gemEdge,
+                                ),
+                            ],
+                          ),
+                        ),
+                      _ScoreGem(
+                        score: entry.score,
+                        size: (132 * textScale).clamp(
+                          0,
+                          constraints.maxWidth - 32,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        entry.submittedText,
+                        textAlign: TextAlign.center,
+                        style: textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        CharacterPresentation.reactionLabel(reaction),
+                        textAlign: TextAlign.center,
+                        style: textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: MagicColors.deepPink,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        entry.comment,
+                        textAlign: TextAlign.center,
+                        style: textTheme.bodyLarge,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '${entry.createdAt.month}/${entry.createdAt.day}',
+                        key: Key('collection_entry_date_${widget.index}'),
+                        style: textTheme.bodyMedium,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
+          ),
+        ),
+      ),
     );
   }
 }
 
-/// 顯示分數的小愛心寶石。
+/// 顯示分數的愛心寶石。
 class _ScoreGem extends StatelessWidget {
   const _ScoreGem({required this.score, required this.size});
 
@@ -195,7 +492,7 @@ class _ScoreGem extends StatelessWidget {
         fit: BoxFit.scaleDown,
         child: Text(
           '$score点',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
             color: Colors.white,
             // 深粉描邊，讓白字在淺色切面上也清楚。
             shadows: [
@@ -225,6 +522,7 @@ class _CollectionLoading extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Center(
       child: SingleChildScrollView(
+        physics: ClampingScrollPhysics(),
         padding: EdgeInsets.all(16),
         child: MagicCard(
           child: Column(
@@ -250,6 +548,7 @@ class _CollectionEmpty extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -301,6 +600,7 @@ class _CollectionError extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
         padding: const EdgeInsets.all(24),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),

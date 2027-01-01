@@ -72,7 +72,8 @@ void main() {
     final secondCard = tester.getTopLeft(
       find.byKey(const Key('collection_entry_1')),
     );
-    expect(firstCard.dy, lessThan(secondCard.dy));
+    expect(firstCard.dx, lessThan(secondCard.dx));
+    expect(find.text('1 / 2'), findsOneWidget);
   });
 
   testWidgets('shows a child-friendly error and retries', (tester) async {
