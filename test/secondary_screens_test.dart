@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:dajare_app/models/character_presentation.dart';
 import 'package:dajare_app/models/daily_topic.dart';
 import 'package:dajare_app/models/dajare_entry.dart';
@@ -10,6 +12,7 @@ import 'package:dajare_app/theme/magic_theme.dart';
 import 'package:dajare_app/widgets/magic_card.dart';
 import 'package:dajare_app/widgets/magic_effects.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'home_test_setup.dart';
@@ -27,6 +30,7 @@ DajareEntry _entry(int score, String level, {String text = 'パンダがパン�
     );
 
 Widget _app(Widget home, {double textScale = 1}) => MaterialApp(
+  debugShowCheckedModeBanner: false,
   theme: buildMagicTheme(),
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(
@@ -36,6 +40,31 @@ Widget _app(Widget home, {double textScale = 1}) => MaterialApp(
   ),
   home: home,
 );
+
+/// 讀取 [boundary] 實際畫出的像素。
+Future<Color Function(int x, int y)> _paintedPixels(
+  WidgetTester tester,
+  GlobalKey boundary,
+) async {
+  final render =
+      boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final (width, bytes) = (await tester.runAsync(() async {
+    final image = await render.toImage();
+    final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final width = image.width;
+    image.dispose();
+    return (width, data!);
+  }))!;
+  return (x, y) {
+    final i = (y * width + x) * 4;
+    return Color.fromARGB(
+      255,
+      bytes.getUint8(i),
+      bytes.getUint8(i + 1),
+      bytes.getUint8(i + 2),
+    );
+  };
+}
 
 void main() {
   useHomeTestSetup();
@@ -88,6 +117,42 @@ void main() {
       expect(tester.widget<MagicCard>(card).frame, frame);
       expect(find.textContaining(label), findsOneWidget);
       expect(find.text('$score点'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('white title and back icon keep 4.5:1 on the painted sky', (
+    tester,
+  ) async {
+    for (final (size, top) in [
+      (const Size(375, 812), 50.0),
+      (const Size(320, 568), 20.0),
+      (const Size(812, 375), 0.0),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.padding = FakeViewPadding(top: top);
+      final boundary = GlobalKey();
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundary,
+          child: _app(
+            SettingsScreen(settings: CharacterSettings(write: (_) async {})),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final bar = tester.getRect(find.byType(AppBar));
+      expect(bar.bottom, top + kToolbarHeight);
+      final pixel = await _paintedPixels(tester, boundary);
+      // 背景只有上下漸層；取沒有文字的最右側，量整個標題列。
+      for (var y = 0; y < bar.bottom; y++) {
+        final painted = pixel(size.width.toInt() - 2, y);
+        expect(
+          contrast(Colors.white, painted),
+          greaterThanOrEqualTo(4.5),
+          reason: '$size y=$y $painted',
+        );
+      }
       await tester.pumpWidget(const SizedBox());
     }
   });
@@ -273,13 +338,22 @@ void main() {
   });
 
   testWidgets('first launch selection has no title bar', (tester) async {
+    final boundary = GlobalKey();
     await tester.pumpWidget(
-      _app(
-        SettingsScreen(
-          isStartup: true,
-          settings: CharacterSettings(write: (_) async {}),
+      RepaintBoundary(
+        key: boundary,
+        child: _app(
+          SettingsScreen(
+            isStartup: true,
+            settings: CharacterSettings(write: (_) async {}),
+          ),
         ),
       ),
+    );
+    // 沒有標題時，天空不加深。
+    expect(
+      (await _paintedPixels(tester, boundary))(373, 0),
+      MagicColors.skyTop,
     );
     expect(find.byType(AppBar), findsNothing);
     expect(find.byKey(const Key('sound_switch')), findsNothing);

@@ -4,11 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-double _contrast(Color a, Color b) {
-  final la = a.computeLuminance();
-  final lb = b.computeLuminance();
-  return la > lb ? (la + .05) / (lb + .05) : (lb + .05) / (la + .05);
-}
+import 'home_test_setup.dart';
 
 Widget _app(Widget child) => MaterialApp(
   theme: buildMagicTheme(),
@@ -51,7 +47,7 @@ void main() {
     };
     for (final MapEntry(:key, value: (text, background)) in pairs.entries) {
       expect(
-        _contrast(text, background),
+        contrast(text, background),
         greaterThanOrEqualTo(4.5),
         reason: key,
       );
@@ -65,7 +61,7 @@ void main() {
 
   test('white title keeps 3:1 on the top of the sky', () {
     for (final color in [MagicColors.skyTop, MagicColors.pink]) {
-      expect(_contrast(Colors.white, color), greaterThanOrEqualTo(3));
+      expect(contrast(Colors.white, color), greaterThanOrEqualTo(3));
     }
   });
 
@@ -86,7 +82,7 @@ void main() {
     expect(tester.getSize(button).height, greaterThanOrEqualTo(56));
     expect(_edge(tester)!.offset.dy, 5);
     for (final color in _decoration(tester).gradient!.colors) {
-      expect(_contrast(_labelColor(tester), color), greaterThanOrEqualTo(4.5));
+      expect(contrast(_labelColor(tester), color), greaterThanOrEqualTo(4.5));
     }
 
     final gesture = await tester.startGesture(tester.getCenter(button));
@@ -111,7 +107,7 @@ void main() {
     );
     expect(_edge(tester), isNull);
     expect(
-      _contrast(_labelColor(tester), _decoration(tester).color!),
+      contrast(_labelColor(tester), _decoration(tester).color!),
       greaterThanOrEqualTo(4.5),
     );
   });

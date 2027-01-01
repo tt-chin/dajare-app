@@ -19,6 +19,7 @@ class MagicScaffold extends StatelessWidget {
     return Stack(
       children: [
         const Positioned.fill(child: MagicBackground()),
+        if (title != null) const _TitleShade(),
         const Positioned.fill(child: MagicSparkles()),
         Scaffold(
           backgroundColor: Colors.transparent,
@@ -42,6 +43,36 @@ class MagicScaffold extends StatelessWidget {
           body: SafeArea(child: child),
         ),
       ],
+    );
+  }
+}
+
+/// 標題列後方的深粉色，讓白色標題與返回圖示的對比達 4.5:1。
+class _TitleShade extends StatelessWidget {
+  const _TitleShade();
+
+  static const _fade = 96.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final barHeight = MediaQuery.paddingOf(context).top + kToolbarHeight;
+    final shade = MagicColors.deepPink.withValues(alpha: .5);
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      height: barHeight + _fade,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            // 標題列維持同樣深度，往下才淡出。
+            colors: [shade, shade, shade.withValues(alpha: 0)],
+            stops: [0, barHeight / (barHeight + _fade), 1],
+          ),
+        ),
+      ),
     );
   }
 }
