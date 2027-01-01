@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../theme/magic_theme.dart';
+import 'powder_button.dart';
 
-/// 主要操作用的長條按鈕。次要操作使用 `PowderButton`。
+/// 主要操作用的短膠囊按鈕，置中顯示。次要操作使用 `PowderButton`。
+///
+/// 放大文字時會變寬、變高或換行，不鎖定尺寸。
 class PrimaryActionButton extends StatelessWidget {
   const PrimaryActionButton({
     super.key,
@@ -18,7 +21,7 @@ class PrimaryActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = ButtonStyle(
-      minimumSize: const WidgetStatePropertyAll(Size.fromHeight(56)),
+      minimumSize: const WidgetStatePropertyAll(Size(220, 60)),
       textStyle: WidgetStatePropertyAll(
         Theme.of(
           context,
@@ -29,14 +32,14 @@ class PrimaryActionButton extends StatelessWidget {
         EdgeInsets.symmetric(horizontal: 24, vertical: 8),
       ),
       shape: const WidgetStatePropertyAll(
-        RoundedRectangleBorder(borderRadius: magicButtonRadius),
+        RoundedRectangleBorder(borderRadius: _radius),
       ),
     );
 
-    return FilledButton.icon(
+    final button = FilledButton.icon(
       onPressed: onPressed,
       icon: Icon(icon),
-      label: Text(label),
+      label: Text(label, textAlign: TextAlign.center),
       style: style.copyWith(
         backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
         foregroundColor: WidgetStateProperty.resolveWith(
@@ -45,17 +48,20 @@ class PrimaryActionButton extends StatelessWidget {
               : MagicColors.ink,
         ),
         elevation: const WidgetStatePropertyAll(0),
-        backgroundBuilder: _buildRaisedBackground,
+        backgroundBuilder: _buildBackground,
       ),
       // 有 backgroundBuilder 時預設會裁切，會切掉按鈕下緣的厚度。
       clipBehavior: Clip.none,
     );
+    return Center(heightFactor: 1, child: button);
   }
 
+  static const _radius = BorderRadius.all(Radius.circular(30));
+  static const _rim = 5.0;
   static const _depth = 5.0;
 
-  /// 黃色立體按鈕；按下時整顆下沉，停用時變成沒有厚度的灰粉色。
-  static Widget _buildRaisedBackground(
+  /// 黃色粉面與玫瑰粉外框；按下時整顆下沉，停用時變成沒有厚度的灰粉色。
+  static Widget _buildBackground(
     BuildContext context,
     Set<WidgetState> states,
     Widget? child,
@@ -68,31 +74,64 @@ class PrimaryActionButton extends StatelessWidget {
     return Transform.translate(
       offset: Offset(0, sink),
       child: DecoratedBox(
-        decoration: ShapeDecoration(
-          shape: RoundedRectangleBorder(
-            borderRadius: magicButtonRadius,
-            side: states.contains(WidgetState.focused)
-                ? const BorderSide(color: MagicColors.deepPink, width: 3)
-                : BorderSide.none,
+        decoration: BoxDecoration(
+          borderRadius: _radius,
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [MagicColors.powderRimTop, MagicColors.powderRimBottom],
           ),
-          color: disabled ? MagicColors.disabledFill : null,
-          gradient: disabled
-              ? null
-              : const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [MagicColors.buttonTop, MagicColors.buttonBottom],
+          boxShadow: [
+            // 焦點外框要連下緣的厚度一起包住。
+            if (states.contains(WidgetState.focused))
+              for (final y in [0.0, _depth - sink])
+                BoxShadow(
+                  color: MagicColors.ink,
+                  offset: Offset(0, y),
+                  spreadRadius: 3,
                 ),
-          shadows: disabled
-              ? null
-              : [
-                  BoxShadow(
-                    color: MagicColors.buttonEdge,
-                    offset: Offset(0, _depth - sink),
-                  ),
-                ],
+            if (!disabled)
+              BoxShadow(
+                color: MagicColors.powderEdge,
+                offset: Offset(0, _depth - sink),
+              ),
+          ],
         ),
-        child: child,
+        child: Stack(
+          // 讓文字填滿按鈕的最小尺寸，才會置中。
+          fit: StackFit.passthrough,
+          children: [
+            // 粉面只是背景，不影響文字的位置與可以點的範圍。
+            Positioned.fill(
+              child: Padding(
+                padding: const EdgeInsets.all(_rim),
+                child: DecoratedBox(
+                  key: const Key('primary_button_face'),
+                  decoration: BoxDecoration(
+                    borderRadius: const BorderRadius.all(
+                      Radius.circular(30 - _rim),
+                    ),
+                    color: disabled ? MagicColors.disabledFill : null,
+                    gradient: disabled
+                        ? null
+                        : const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              MagicColors.buttonTop,
+                              MagicColors.buttonBottom,
+                            ],
+                          ),
+                  ),
+                  child: CustomPaint(
+                    painter: disabled ? null : const PowderGlossPainter(),
+                  ),
+                ),
+              ),
+            ),
+            ?child,
+          ],
+        ),
       ),
     );
   }

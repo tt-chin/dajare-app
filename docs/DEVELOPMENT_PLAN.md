@@ -82,7 +82,9 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 - 維持原本的順序：#12 合併 → Task 18 → Task 19 → #13 改以 `master` 為基底並整合 → Task 21 → Task 15 上架。
 - 審查的 P2 已修正並補測試：標題列加深，標題與返回圖示的對比達 4.5:1 以上（`56770ea`）；図鑑分數改放在深粉色底上，對比約 6.5:1（`b65a323`）。受卡片寬度限制，`100点` 在 3 倍文字時無法完整放大到 3 倍。
 - 図鑑正式採用左右滑動版，不提供清單切換；追加排序功能，規格見 `UI_UX_SPEC.md` 的 Collection。
-- code owner 決定只有次要操作採用圓形粉餅按鈕，主要按鈕維持長條；図鑑的排序選單使用一般清單。規格見 `UI_UX_SPEC.md`。
+- code owner 決定只有次要操作採用圓形粉餅按鈕，図鑑的排序選單使用一般清單。主要按鈕改為玫瑰粉邊框、黃色粉面的短膠囊。規格見 `UI_UX_SPEC.md`。
+- 図鑑日期採用日曆標籤；返回按鈕採用粉餅造型的房子圖示；不採用下拉返回。
+- 完成上述項目後凍結 UI 範圍，其他新想法另列待辦，不再加入 Task 20。
 - 實機：三個畫面的外觀與図鑑捲動已在 iPhone 13 mini 確認；図鑑 100 筆、大字排版、減少動態效果、背景行為與保存失敗等項目尚未確認，可併入 Task 21。
 
 ## Task 21 待確認風險
@@ -92,13 +94,15 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 ## Task 20 進度
 - 設計已核准，實作保留在 PR #13，等 #12、Task 18、Task 19 完成後才合併。比 Task 18、19 先進行，是順序上的例外。
 - PR #12 已於 2027-01-01 合併，#13 的基底已改為 `master`。**這不代表可以合併**，仍要等 Task 18、Task 19 完成。
-- 圓形粉餅按鈕已實作（`lib/widgets/powder_button.dart`），測試在 `test/powder_button_test.dart`。變身鏡的四角版面在 `HomeScreen` 的 `_MirrorStage`；Task 19 修改變身鏡時要一起確認。
-- 図鑑排序已實作（`collection_screen.dart` 的 `_CollectionSort`），測試在 `test/collection_sort_test.dart`；只在本機排序，不改 Firestore 查詢。`flutter analyze` 無問題，`flutter test` 176 個通過。
+- 圓形粉餅按鈕已實作（`lib/widgets/powder_button.dart`），測試在 `test/powder_button_test.dart`。變身鏡的四角版面在 `HomeScreen` 的 `_MirrorStage`；Task 19 修改變身鏡時要一起確認。code owner 已審查粉餅按鈕的程式並通過。
+- 短膠囊主要按鈕已實作（`lib/widgets/primary_action_button.dart`），各畫面共用，測試在 `test/primary_button_screens_test.dart`。
+- 図鑑的日曆標籤（`collection_screen.dart` 的 `_DateTag`）與房子返回按鈕（`MagicScaffold`）已實作，測試在 `test/collection_date_test.dart`、`test/back_button_test.dart`。
+- 図鑑排序已實作（`collection_screen.dart` 的 `_CollectionSort`），測試在 `test/collection_sort_test.dart`；只在本機排序，不改 Firestore 查詢。`flutter analyze` 無問題，`flutter test` 196 個通過（2027-01-01）。
 - 図鑑、今日のお題、設定（包含第一次啟動的選角色）改用魔法少女風；文案、資料與功能不變。
 - 共用元件：`MagicScaffold`（天空背景與白色標題，`lib/widgets/magic_scaffold.dart`）、`MagicCard` 與 `CharacterPeek`（金框卡片、探出頭的角色，`lib/widgets/magic_card.dart`）。
 - 図鑑的卡片邊框依反應區分：`legend` 金色、`genius` 水藍、其餘粉色；反應文字保留，不只靠顏色區分。
 - 這三個畫面也有循環的星星，測試要使用 `test/home_test_setup.dart`。
-- 尚未在實機驗證：加深後的標題列、新的分數樣式、排序與切換後的滑動、粉餅按鈕（含鍵盤、語音、大字）。其餘項目見上方「Task 20 審查決定」。
+- 尚未在實機驗證：加深後的標題列、新的分數樣式、排序與切換後的滑動、粉餅按鈕（含鍵盤、語音、大字）、短膠囊主要按鈕、日曆標籤、房子返回按鈕。其餘項目見上方「Task 20 審查決定」。
 
 ## 首次上架後的待辦
 - 換裝與衣櫃（PR #14）：code owner 於 2027-01-01 核准方向，首次上架（Task 15）後另立新任務，上架前不實作。新服裝圖片尚未製作，也尚未核准。決定與規則見 `CLOSET_PROPOSAL.md`。

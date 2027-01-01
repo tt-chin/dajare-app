@@ -64,7 +64,7 @@ void main() {
     );
     expect(find.text('天才！🤩'), findsOneWidget);
     expect(find.text('音がそっくりで楽しいね！'), findsOneWidget);
-    expect(find.text('8/24'), findsOneWidget);
+    expect(find.text('2026年8月24日'), findsOneWidget);
 
     final firstCard = tester.getTopLeft(
       find.byKey(const Key('collection_entry_0')),

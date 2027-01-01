@@ -192,7 +192,10 @@ void main() {
       expect(tester.takeException(), isNull, reason: '$size $scale');
       // 卡片要有足夠高度才讀得到內容。
       expect(_card(tester, 0).height, greaterThan(190), reason: '$size $scale');
-      final date = find.byKey(const Key('collection_entry_date_0'));
+      final comment = find.descendant(
+        of: find.byKey(const Key('collection_entry_0')),
+        matching: find.text('たのしいね！'),
+      );
       // 只用手指拖曳卡片，不用程式捲動。
       for (var i = 0; i < 40; i++) {
         final card = _card(tester, 0);
@@ -204,7 +207,7 @@ void main() {
       expect(controls.bottom, lessThanOrEqualTo(size.height));
       expect(_card(tester, 0).bottom, lessThanOrEqualTo(controls.top));
       expect(
-        tester.getRect(date).bottom,
+        tester.getRect(comment).bottom,
         lessThanOrEqualTo(_card(tester, 0).bottom),
       );
       await tester.tap(_next);

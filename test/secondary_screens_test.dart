@@ -121,9 +121,7 @@ void main() {
     }
   });
 
-  testWidgets('white title and back icon keep 4.5:1 on the painted sky', (
-    tester,
-  ) async {
+  testWidgets('white title keep 4.5:1 on the painted sky', (tester) async {
     for (final (size, top) in [
       (const Size(375, 812), 50.0),
       (const Size(320, 568), 20.0),

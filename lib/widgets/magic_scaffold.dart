@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/magic_theme.dart';
 import 'magic_effects.dart';
+import 'powder_button.dart';
 
 /// 次要畫面共用的外框：魔法天空、星星與白色標題。
 ///
@@ -16,6 +17,8 @@ class MagicScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = this.title;
+    // 從變身鏡打開時才有返回按鈕。
+    final canGoBack = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
     return Stack(
       children: [
         const Positioned.fill(child: MagicBackground()),
@@ -28,6 +31,20 @@ class MagicScaffold extends StatelessWidget {
               : AppBar(
                   backgroundColor: Colors.transparent,
                   foregroundColor: Colors.white,
+                  leadingWidth: 72,
+                  leading: canGoBack
+                      ? Center(
+                          child: PowderButton(
+                            key: const Key('back_to_mirror'),
+                            label: 'もどる',
+                            icon: Icons.home_rounded,
+                            color: PowderColor.milk,
+                            labelPosition: PowderLabel.hidden,
+                            size: 48,
+                            onPressed: () => Navigator.maybePop(context),
+                          ),
+                        )
+                      : null,
                   title: Text(
                     title,
                     style: const TextStyle(
@@ -47,7 +64,7 @@ class MagicScaffold extends StatelessWidget {
   }
 }
 
-/// 標題列後方的深粉色，讓白色標題與返回圖示的對比達 4.5:1。
+/// 標題列後方的深粉色，讓白色標題的對比達 4.5:1。
 class _TitleShade extends StatelessWidget {
   const _TitleShade();
 

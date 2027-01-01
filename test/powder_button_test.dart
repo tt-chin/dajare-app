@@ -137,7 +137,9 @@ void main() {
       tester.element(find.byIcon(Icons.lightbulb_rounded)),
     ).requestFocus();
     await tester.pumpAndSettle();
-    expect(_shadows(tester).first.color, MagicColors.ink);
+    // 外框的下緣要比粉餅的厚度低，才看得到。
+    final outline = _shadows(tester).where((s) => s.color == MagicColors.ink);
+    expect(outline.any((s) => s.offset.dy + s.spreadRadius > 4), isTrue);
 
     await tester.pumpWidget(_app(_button()));
     await tester.pumpAndSettle();

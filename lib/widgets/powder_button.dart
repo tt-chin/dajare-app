@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/magic_theme.dart';
@@ -166,8 +168,14 @@ class _Pan extends StatelessWidget {
               colors: [MagicColors.powderRimTop, MagicColors.powderRimBottom],
             ),
             boxShadow: [
+              // 焦點外框要連下緣的厚度一起包住。
               if (states.contains(WidgetState.focused))
-                const BoxShadow(color: MagicColors.ink, spreadRadius: 3),
+                for (final y in [0.0, _depth - sink])
+                  BoxShadow(
+                    color: MagicColors.ink,
+                    offset: Offset(0, y),
+                    spreadRadius: 3,
+                  ),
               BoxShadow(
                 color: MagicColors.powderEdge,
                 offset: Offset(0, _depth - sink),
@@ -187,7 +195,7 @@ class _Pan extends StatelessWidget {
                     ),
             ),
             child: CustomPaint(
-              painter: disabled ? null : const _GlossPainter(),
+              painter: disabled ? null : const PowderGlossPainter(),
               child: Center(
                 child: busy
                     ? SizedBox.square(
@@ -212,23 +220,27 @@ class _Pan extends StatelessWidget {
   }
 }
 
-/// 左上角的弧形反光。
-class _GlossPainter extends CustomPainter {
-  const _GlossPainter();
+/// 左上角的弧形反光；圓形粉餅與膠囊形的主要按鈕共用。
+class PowderGlossPainter extends CustomPainter {
+  const PowderGlossPainter();
 
   @override
-  void paint(Canvas canvas, Size size) => canvas.drawArc(
-    (Offset.zero & size).deflate(size.width * .11),
-    3.5,
-    .8,
-    false,
-    Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = size.width * .06
-      ..color = Colors.white.withValues(alpha: .85),
-  );
+  void paint(Canvas canvas, Size size) {
+    // 放大文字使按鈕變高時，反光仍貼著左上角的弧。
+    final diameter = math.min(size.height, 56.0);
+    canvas.drawArc(
+      (Offset.zero & Size.square(diameter)).deflate(diameter * .11),
+      3.5,
+      .8,
+      false,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = diameter * .06
+        ..color = Colors.white.withValues(alpha: .85),
+    );
+  }
 
   @override
-  bool shouldRepaint(_GlossPainter oldDelegate) => false;
+  bool shouldRepaint(PowderGlossPainter oldDelegate) => false;
 }

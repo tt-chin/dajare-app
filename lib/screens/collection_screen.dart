@@ -494,6 +494,11 @@ class _DajareEntryCardState extends State<_DajareEntryCard> {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      _DateTag(
+                        key: Key('collection_entry_date_${widget.index}'),
+                        date: entry.createdAt,
+                      ),
+                      const SizedBox(height: 12),
                       if (reaction == CharacterReaction.legend)
                         ExcludeSemantics(
                           child: Row(
@@ -536,18 +541,52 @@ class _DajareEntryCardState extends State<_DajareEntryCard> {
                         textAlign: TextAlign.center,
                         style: textTheme.bodyLarge,
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '${entry.createdAt.month}/${entry.createdAt.day}',
-                        key: Key('collection_entry_date_${widget.index}'),
-                        style: textTheme.bodyMedium,
-                      ),
                     ],
                   ),
                 ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 日曆標籤：以手機當地的日期顯示完整年月日。
+class _DateTag extends StatelessWidget {
+  const _DateTag({super.key, required this.date});
+
+  final DateTime date;
+
+  @override
+  Widget build(BuildContext context) {
+    final local = date.toLocal();
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: MagicColors.softPink,
+        borderRadius: BorderRadius.all(Radius.circular(16)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            // 沒有 semanticLabel 的圖示不會被朗讀。
+            const Icon(
+              Icons.calendar_month_rounded,
+              size: 20,
+              color: MagicColors.deepPink,
+            ),
+            Flexible(
+              child: Text(
+                '${local.year}年${local.month}月${local.day}日',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ),
+          ],
         ),
       ),
     );

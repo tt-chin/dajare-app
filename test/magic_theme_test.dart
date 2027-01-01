@@ -1,4 +1,5 @@
 import 'package:dajare_app/theme/magic_theme.dart';
+import 'package:dajare_app/widgets/powder_button.dart';
 import 'package:dajare_app/widgets/primary_action_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -11,19 +12,25 @@ Widget _app(Widget child) => MaterialApp(
   home: Scaffold(body: Center(child: child)),
 );
 
-ShapeDecoration _decoration(WidgetTester tester) {
-  final box = tester
-      .widgetList<DecoratedBox>(
-        find.descendant(
-          of: find.byType(PrimaryActionButton),
-          matching: find.byType(DecoratedBox),
-        ),
-      )
-      .firstWhere((box) => box.decoration is ShapeDecoration);
-  return box.decoration as ShapeDecoration;
-}
+final _button = find.byType(FilledButton);
+final _faceFinder = find.byKey(const Key('primary_button_face'));
 
-BoxShadow? _edge(WidgetTester tester) => _decoration(tester).shadows?.single;
+BoxDecoration _face(WidgetTester tester) =>
+    tester.widget<DecoratedBox>(_faceFinder).decoration as BoxDecoration;
+
+/// 外框的厚度與焦點外框。
+List<BoxShadow> _shadows(WidgetTester tester) => _frame(tester).boxShadow!;
+
+LinearGradient _rim(WidgetTester tester) =>
+    _frame(tester).gradient! as LinearGradient;
+
+BoxDecoration _frame(WidgetTester tester) => tester
+    .widgetList<DecoratedBox>(
+      find.descendant(of: _button, matching: find.byType(DecoratedBox)),
+    )
+    .map((box) => box.decoration)
+    .whereType<BoxDecoration>()
+    .firstWhere((decoration) => decoration.boxShadow != null);
 
 Color _labelColor(WidgetTester tester) =>
     tester.renderObject<RenderParagraph>(find.text('判定する！')).text.style!.color!;
@@ -78,20 +85,33 @@ void main() {
         ),
       ),
     );
-    final button = find.byType(PrimaryActionButton);
-    expect(tester.getSize(button).height, greaterThanOrEqualTo(56));
-    expect(_edge(tester)!.offset.dy, 5);
-    for (final color in _decoration(tester).gradient!.colors) {
+    expect(tester.getSize(_button), const Size(220, 60));
+    expect(_shadows(tester).single.offset.dy, 5);
+    for (final color in _face(tester).gradient!.colors) {
       expect(contrast(_labelColor(tester), color), greaterThanOrEqualTo(4.5));
     }
 
-    final gesture = await tester.startGesture(tester.getCenter(button));
+    expect(_rim(tester).colors, [
+      MagicColors.powderRimTop,
+      MagicColors.powderRimBottom,
+    ]);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is CustomPaint && widget.painter is PowderGlossPainter,
+      ),
+      findsOneWidget,
+    );
+
+    final top = tester.getTopLeft(_faceFinder).dy;
+    final gesture = await tester.startGesture(tester.getCenter(_button));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(_edge(tester)!.offset.dy, 1);
+    expect(_shadows(tester).single.offset.dy, 1);
+    expect(tester.getTopLeft(_faceFinder).dy, top + 4);
 
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(_edge(tester)!.offset.dy, 5);
+    expect(_shadows(tester).single.offset.dy, 5);
     expect(taps, 1);
   });
 
@@ -105,11 +125,58 @@ void main() {
         ),
       ),
     );
-    expect(_edge(tester), isNull);
+    expect(_shadows(tester), isEmpty);
     expect(
-      contrast(_labelColor(tester), _decoration(tester).color!),
+      contrast(_labelColor(tester), _face(tester).color!),
       greaterThanOrEqualTo(4.5),
     );
+  });
+
+  testWidgets('focused primary button has an outline', (tester) async {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(
+      () => FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic,
+    );
+    await tester.pumpWidget(
+      _app(
+        PrimaryActionButton(label: '判定する！', icon: Icons.star, onPressed: () {}),
+      ),
+    );
+    Focus.of(tester.element(find.byIcon(Icons.star))).requestFocus();
+    await tester.pumpAndSettle();
+    final shadows = _shadows(tester);
+    final edge = shadows.last;
+    final outlines = shadows.where((s) => s.color == MagicColors.ink);
+    expect(edge.color, MagicColors.powderEdge);
+    // 外框的下緣要比按鈕的厚度低，才看得到。
+    expect(
+      outlines.any((s) => s.offset.dy + s.spreadRadius > edge.offset.dy),
+      isTrue,
+    );
+    expect(outlines.any((s) => s.offset == Offset.zero), isTrue);
+  });
+
+  testWidgets('screen readers get one primary button with its label', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _app(
+        PrimaryActionButton(label: '判定する！', icon: Icons.star, onPressed: () {}),
+      ),
+    );
+    expect(
+      tester.getSemantics(find.text('判定する！')),
+      isSemantics(
+        label: '判定する！',
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    semantics.dispose();
   });
 
   testWidgets('large wrapped label stays inside the button', (tester) async {
@@ -135,8 +202,8 @@ void main() {
       );
       expect(tester.takeException(), isNull);
 
-      final button = tester.getRect(find.byType(PrimaryActionButton));
-      expect(button.height, greaterThan(56));
+      final button = tester.getRect(_button);
+      expect(button.height, greaterThan(60));
       final material = tester.widget<Material>(
         find.descendant(
           of: find.byType(PrimaryActionButton),
