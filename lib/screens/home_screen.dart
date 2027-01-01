@@ -19,6 +19,9 @@ import 'settings_screen.dart';
 
 const int maxDajareLength = 80;
 
+/// app 端等待判定的上限。比 Functions 的 30 秒長，讓後端先回報錯誤。
+const judgeTimeout = Duration(seconds: 35);
+
 /// 變身鏡：Home 與輸入合併的中心畫面。
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.judgeDajare, this.speechInputService});
@@ -249,7 +252,8 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final judgeDajare =
           widget.judgeDajare ?? const DajareService().judgeDajare;
-      final result = await judgeDajare(text);
+      // 逾時後才到的成功或失敗，都會由 timeout 忽略。
+      final result = await judgeDajare(text).timeout(judgeTimeout);
       if (!mounted) {
         return;
       }
