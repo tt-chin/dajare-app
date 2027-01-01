@@ -13,6 +13,39 @@ import '../widgets/primary_action_button.dart';
 
 typedef DajareEntriesLoader = Future<List<DajareEntry>> Function();
 
+enum _CollectionSort {
+  newest('新しい順'),
+  oldest('古い順'),
+  highestScore('点数が高い順'),
+  lowestScore('点数が低い順');
+
+  const _CollectionSort(this.label);
+
+  final String label;
+
+  int _compare(DajareEntry a, DajareEntry b) {
+    final newestFirst = b.createdAt.compareTo(a.createdAt);
+    final byScore = a.score.compareTo(b.score);
+    return switch (this) {
+      newest => newestFirst,
+      oldest => -newestFirst,
+      // 同分時，日期較新的在前。
+      highestScore => byScore != 0 ? -byScore : newestFirst,
+      lowestScore => byScore != 0 ? byScore : newestFirst,
+    };
+  }
+
+  /// 回傳排序後的新清單；[List.sort] 不保證穩定，所以完全相同時比較原本的位置。
+  List<DajareEntry> apply(List<DajareEntry> entries) {
+    final indexed = entries.indexed.toList()
+      ..sort((a, b) {
+        final order = _compare(a.$2, b.$2);
+        return order != 0 ? order : a.$1.compareTo(b.$1);
+      });
+    return [for (final (_, entry) in indexed) entry];
+  }
+}
+
 class CollectionScreen extends StatefulWidget {
   const CollectionScreen({super.key, this.loadEntries});
 
@@ -71,12 +104,13 @@ class _CollectionScreenState extends State<CollectionScreen> {
   }
 }
 
-/// 保存件數的說明，以及填滿剩下高度的 [child]。
+/// 保存件數的說明、[action]，以及填滿剩下高度的 [child]。
 ///
 /// 橫向或放大文字而空間不足時，整個區域可以捲動。
 class _BelowNotice extends StatefulWidget {
-  const _BelowNotice({required this.child});
+  const _BelowNotice({required this.child, this.action});
 
+  final Widget? action;
   final Widget child;
 
   @override
@@ -129,6 +163,13 @@ class _BelowNoticeState extends State<_BelowNotice> {
           ),
         ),
       ),
+      if (widget.action case final action?)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Center(child: action),
+          ),
+        ),
       SliverLayoutBuilder(
         builder: (context, constraints) {
           final screen = constraints.viewportMainAxisExtent;
@@ -165,6 +206,8 @@ class _CollectionCarouselState extends State<_CollectionCarousel> {
   PageController? _controller;
   double? _width;
   int _index = 0;
+  var _sort = _CollectionSort.newest;
+  late List<DajareEntry> _entries = _sort.apply(widget.entries);
 
   /// 進行中的箭頭動畫數；連續點按時以目標張數為準，不受途中經過的卡片影響。
   int _arrowMoves = 0;
@@ -195,6 +238,17 @@ class _CollectionCarouselState extends State<_CollectionCarousel> {
     super.dispose();
   }
 
+  void _changeSort(_CollectionSort sort) {
+    if (sort == _sort) return;
+    setState(() {
+      _sort = sort;
+      _entries = sort.apply(widget.entries);
+      _index = 0;
+    });
+    // 同時中止進行中的滑動或箭頭動畫。
+    _controller!.jumpToPage(0);
+  }
+
   Future<void> _move(int step) async {
     final controller = _controller!;
     final target = _index + step;
@@ -219,13 +273,14 @@ class _CollectionCarouselState extends State<_CollectionCarousel> {
   @override
   Widget build(BuildContext context) {
     final controller = _controller!;
-    final count = widget.entries.length;
+    final count = _entries.length;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
     return Column(
       children: [
         Expanded(
           child: _BelowNotice(
+            action: _SortButton(sort: _sort, onSelected: _changeSort),
             child: PageView.builder(
               key: const Key('collection_carousel'),
               controller: controller,
@@ -243,7 +298,9 @@ class _CollectionCarouselState extends State<_CollectionCarousel> {
                   child: ExcludeSemantics(
                     excluding: index != _index,
                     child: _DajareEntryCard(
-                      entry: widget.entries[index],
+                      // 換成別筆資料時，卡片內的捲動位置要重新開始。
+                      key: ObjectKey(_entries[index]),
+                      entry: _entries[index],
                       index: index,
                     ),
                   ),
@@ -333,6 +390,61 @@ class _CollectionCarouselState extends State<_CollectionCarousel> {
   }
 }
 
+class _SortButton extends StatelessWidget {
+  const _SortButton({required this.sort, required this.onSelected});
+
+  final _CollectionSort sort;
+  final ValueChanged<_CollectionSort> onSelected;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: PopupMenuButton<_CollectionSort>(
+      key: const Key('collection_sort'),
+      // 按鈕本身已有文字，不需要再讀一次提示。
+      tooltip: '',
+      position: PopupMenuPosition.under,
+      color: MagicColors.milk,
+      borderRadius: magicButtonRadius,
+      onSelected: onSelected,
+      itemBuilder: (context) => [
+        for (final option in _CollectionSort.values)
+          CheckedPopupMenuItem(
+            key: Key('collection_sort_${option.name}'),
+            value: option,
+            checked: option == sort,
+            child: Text(option.label),
+          ),
+      ],
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: magicButtonRadius,
+          border: Border.all(color: MagicColors.pink, width: 2),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.swap_vert_rounded, color: MagicColors.deepPink),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                '並び替え：${sort.label}',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: MagicColors.deepPink,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _ArrowButton extends StatelessWidget {
   const _ArrowButton({
     super.key,
@@ -361,7 +473,7 @@ class _ArrowButton extends StatelessWidget {
 }
 
 class _DajareEntryCard extends StatefulWidget {
-  const _DajareEntryCard({required this.entry, required this.index});
+  const _DajareEntryCard({super.key, required this.entry, required this.index});
 
   final DajareEntry entry;
   final int index;
