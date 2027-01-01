@@ -8,10 +8,10 @@ import '../services/dajare_service.dart';
 import '../services/speech_input_service.dart';
 import '../theme/magic_theme.dart';
 import '../widgets/character_performance.dart';
+import '../widgets/magic_card.dart';
 import '../widgets/magic_effects.dart';
 import '../widgets/magic_mirror.dart';
 import '../widgets/primary_action_button.dart';
-import '../widgets/selected_character.dart';
 import 'collection_screen.dart';
 import 'daily_topic_screen.dart';
 import 'result_screen.dart';
@@ -551,7 +551,7 @@ class _Title extends StatelessWidget {
   );
 }
 
-/// 角色從鏡子後方探出上半身；只靠鏡子遮住下半身，不裁切素材。
+/// 角色從鏡子後方探出上半身；鍵盤開啟或螢幕較短時縮小角色。
 class _MirrorStage extends StatelessWidget {
   const _MirrorStage({super.key, required this.compact, required this.child});
 
@@ -566,23 +566,10 @@ class _MirrorStage extends StatelessWidget {
         : shortScreen
         ? 150.0
         : 290.0;
-    return Stack(
-      children: [
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: SelectedCharacter(
-            reaction: CharacterReaction.normal,
-            imageKey: const Key('home_character_asset'),
-            height: characterHeight,
-          ),
-        ),
-        Padding(
-          padding: EdgeInsets.only(top: characterHeight * .48),
-          child: MagicMirror(compact: compact, child: child),
-        ),
-      ],
+    return CharacterPeek(
+      characterHeight: characterHeight,
+      imageKey: const Key('home_character_asset'),
+      child: MagicMirror(compact: compact, child: child),
     );
   }
 }

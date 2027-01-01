@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../data/daily_topics.dart';
 import '../models/daily_topic.dart';
+import '../theme/magic_theme.dart';
+import '../widgets/magic_card.dart';
+import '../widgets/magic_effects.dart';
+import '../widgets/magic_scaffold.dart';
 import '../widgets/primary_action_button.dart';
 
 class DailyTopicScreen extends StatefulWidget {
@@ -28,91 +32,148 @@ class _DailyTopicScreenState extends State<DailyTopicScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('今日のお題')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    'きょうは、このことば！',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        children: [
-                          Chip(
-                            key: const Key('daily_topic_category'),
-                            label: Text(_topic.category),
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            _topic.word,
-                            key: const Key('daily_topic_word'),
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.displaySmall
-                                ?.copyWith(fontWeight: FontWeight.bold),
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            _topic.description,
-                            key: const Key('daily_topic_description'),
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (_showHint) ...[
-                    const SizedBox(height: 20),
-                    Card(
-                      color: Theme.of(context).colorScheme.secondaryContainer,
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Text(
-                          _topic.hint,
-                          key: const Key('daily_topic_hint'),
+    final textTheme = Theme.of(context).textTheme;
+    final shortScreen = MediaQuery.sizeOf(context).height < 700;
+    return MagicScaffold(
+      title: '今日のお題',
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                CharacterPeek(
+                  characterHeight: shortScreen ? 130 : 220,
+                  imageKey: const Key('daily_topic_character_asset'),
+                  child: MagicCard(
+                    child: Column(
+                      children: [
+                        Text(
+                          'きょうは、このことば！',
                           textAlign: TextAlign.center,
-                          style: Theme.of(context).textTheme.titleMedium,
+                          style: textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: MagicColors.deepPink,
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 12),
+                        _Ribbon(
+                          child: Text(
+                            _topic.category,
+                            key: const Key('daily_topic_category'),
+                            textAlign: TextAlign.center,
+                            style: textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        const HeartGem(size: 56),
+                        Text(
+                          _topic.word,
+                          key: const Key('daily_topic_word'),
+                          textAlign: TextAlign.center,
+                          style: textTheme.displaySmall,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _topic.description,
+                          key: const Key('daily_topic_description'),
+                          textAlign: TextAlign.center,
+                          style: textTheme.titleMedium,
+                        ),
+                      ],
                     ),
-                  ],
-                  const SizedBox(height: 28),
-                  PrimaryActionButton(
-                    key: const Key('create_dajare_button'),
-                    label: 'ダジャレを作る',
-                    icon: Icons.edit_rounded,
-                    onPressed: _createDajare,
                   ),
+                ),
+                if (_showHint) ...[
                   const SizedBox(height: 16),
-                  PrimaryActionButton(
-                    key: const Key('show_hint_button'),
-                    label: 'ヒントをみる',
-                    icon: Icons.lightbulb_outline_rounded,
-                    isPrimary: false,
-                    onPressed: _showHint
-                        ? null
-                        : () => setState(() => _showHint = true),
+                  MagicCard(
+                    frame: MagicCardFrame.aqua,
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        const ExcludeSemantics(
+                          child: Icon(
+                            Icons.auto_awesome_rounded,
+                            color: MagicColors.gemEdge,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              _topic.hint,
+                              key: const Key('daily_topic_hint'),
+                              style: textTheme.titleMedium,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
-              ),
+                const SizedBox(height: 20),
+                PrimaryActionButton(
+                  key: const Key('create_dajare_button'),
+                  label: 'ダジャレを作る',
+                  icon: Icons.edit_rounded,
+                  onPressed: _createDajare,
+                ),
+                const SizedBox(height: 16),
+                PrimaryActionButton(
+                  key: const Key('show_hint_button'),
+                  label: 'ヒントをみる',
+                  icon: Icons.lightbulb_outline_rounded,
+                  isPrimary: false,
+                  onPressed: _showHint
+                      ? null
+                      : () => setState(() => _showHint = true),
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// 兩端有缺口的緞帶標籤。
+class _Ribbon extends StatelessWidget {
+  const _Ribbon({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ClipPath(
+    clipper: const _RibbonClipper(),
+    child: ColoredBox(
+      color: MagicColors.deepPink,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 6),
+        child: child,
+      ),
+    ),
+  );
+}
+
+class _RibbonClipper extends CustomClipper<Path> {
+  const _RibbonClipper();
+
+  @override
+  Path getClip(Size size) => Path()
+    ..lineTo(size.width, 0)
+    ..lineTo(size.width - 12, size.height / 2)
+    ..lineTo(size.width, size.height)
+    ..lineTo(0, size.height)
+    ..lineTo(12, size.height / 2)
+    ..close();
+
+  @override
+  bool shouldReclip(_RibbonClipper oldClipper) => false;
 }

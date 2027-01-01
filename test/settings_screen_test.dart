@@ -64,7 +64,10 @@ void main() {
           MaterialApp(
             theme: ThemeData(platform: platform),
             home: MediaQuery(
-              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              data: const MediaQueryData(
+                textScaler: TextScaler.linear(2),
+                disableAnimations: true,
+              ),
               child: SettingsScreen(
                 settings: CharacterSettings(write: (_) async {}),
               ),

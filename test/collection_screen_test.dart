@@ -5,7 +5,11 @@ import 'package:dajare_app/screens/collection_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'home_test_setup.dart';
+
 void main() {
+  useHomeTestSetup();
+
   testWidgets('shows a child-friendly loading state', (tester) async {
     final pending = Completer<List<DajareEntry>>();
     await tester.pumpWidget(

@@ -4,6 +4,8 @@ import 'home_screen.dart';
 import '../models/character_presentation.dart';
 import '../services/character_settings.dart';
 import '../services/sound_settings.dart';
+import '../widgets/magic_card.dart';
+import '../widgets/magic_scaffold.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({
@@ -58,19 +60,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: widget.isStartup ? null : AppBar(title: const Text('せってい')),
-    body: SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (!widget.isStartup)
-                  ValueListenableBuilder<bool>(
+  Widget build(BuildContext context) => MagicScaffold(
+    title: widget.isStartup ? null : 'せってい',
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!widget.isStartup) ...[
+                MagicCard(
+                  frame: MagicCardFrame.aqua,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 4,
+                  ),
+                  child: ValueListenableBuilder<bool>(
                     valueListenable:
                         (widget.soundSettings ?? SoundSettings.instance)
                             .enabled,
@@ -92,96 +99,111 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       },
                     ),
                   ),
-                Text(
-                  'いっしょにあそぶキャラクター',
-                  style: Theme.of(context).textTheme.titleLarge,
                 ),
-                const SizedBox(height: 12),
-                const Text('すきなほうをタップしてね！'),
                 const SizedBox(height: 20),
-                ValueListenableBuilder<CharacterId>(
-                  valueListenable: settings.selected,
-                  builder: (context, selected, child) => LayoutBuilder(
-                    builder: (context, constraints) => Wrap(
-                      spacing: 16,
-                      runSpacing: 16,
-                      children: [
-                        for (final character in CharacterId.values)
-                          SizedBox(
-                            width: constraints.maxWidth < 300
-                                ? constraints.maxWidth
-                                : (constraints.maxWidth - 16) / 2,
-                            child: Semantics(
-                              selected: selected == character,
-                              label: character == CharacterId.characterA
-                                  ? 'ひとつめのキャラクター'
-                                  : 'ふたつめのキャラクター',
-                              child: OutlinedButton(
-                                key: ValueKey(character),
-                                onPressed: _saving
-                                    ? null
-                                    : () => _select(character),
-                                style: OutlinedButton.styleFrom(
-                                  padding: const EdgeInsets.all(12),
-                                  backgroundColor: selected == character
-                                      ? Theme.of(
+              ],
+              MagicCard(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'いっしょにあそぶキャラクター',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('すきなほうをタップしてね！'),
+                    const SizedBox(height: 20),
+                    ValueListenableBuilder<CharacterId>(
+                      valueListenable: settings.selected,
+                      builder: (context, selected, child) => LayoutBuilder(
+                        builder: (context, constraints) => Wrap(
+                          spacing: 16,
+                          runSpacing: 16,
+                          children: [
+                            for (final character in CharacterId.values)
+                              SizedBox(
+                                width: constraints.maxWidth < 260
+                                    ? constraints.maxWidth
+                                    : (constraints.maxWidth - 16) / 2,
+                                child: Semantics(
+                                  selected: selected == character,
+                                  label: character == CharacterId.characterA
+                                      ? 'ひとつめのキャラクター'
+                                      : 'ふたつめのキャラクター',
+                                  child: OutlinedButton(
+                                    key: ValueKey(character),
+                                    onPressed: _saving
+                                        ? null
+                                        : () => _select(character),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.all(12),
+                                      backgroundColor: selected == character
+                                          ? Theme.of(
+                                              context,
+                                            ).colorScheme.primaryContainer
+                                          : null,
+                                      side: BorderSide(
+                                        width: selected == character ? 3 : 1,
+                                        color: Theme.of(
                                           context,
-                                        ).colorScheme.primaryContainer
-                                      : null,
-                                  side: BorderSide(
-                                    width: selected == character ? 3 : 1,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(20),
-                                  ),
-                                ),
-                                child: Column(
-                                  children: [
-                                    Image.asset(
-                                      CharacterPresentation.assetPath(
-                                        character,
-                                        CharacterReaction.normal,
+                                        ).colorScheme.primary,
                                       ),
-                                      height: 156,
-                                      fit: BoxFit.contain,
-                                      excludeFromSemantics: true,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
                                     ),
-                                    const SizedBox(height: 8),
-                                    Icon(
-                                      selected == character
-                                          ? Icons.check_circle
-                                          : Icons.circle_outlined,
+                                    child: Column(
+                                      children: [
+                                        Image.asset(
+                                          CharacterPresentation.assetPath(
+                                            character,
+                                            CharacterReaction.normal,
+                                          ),
+                                          height: 156,
+                                          fit: BoxFit.contain,
+                                          excludeFromSemantics: true,
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Icon(
+                                          selected == character
+                                              ? Icons.check_circle
+                                              : Icons.circle_outlined,
+                                        ),
+                                        Text(
+                                          selected == character
+                                              ? 'いっしょにあそぶよ！'
+                                              : 'このこにする',
+                                          textAlign: TextAlign.center,
+                                        ),
+                                      ],
                                     ),
-                                    Text(
-                                      selected == character
-                                          ? 'いっしょにあそぶよ！'
-                                          : 'このこにする',
-                                      textAlign: TextAlign.center,
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                      ],
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
+                    if (_saving)
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('おぼえているよ…'),
+                      ),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(_error!),
+                        ),
+                      ),
+                  ],
                 ),
-                if (_saving)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text('おぼえているよ…'),
-                  ),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: Semantics(liveRegion: true, child: Text(_error!)),
-                  ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

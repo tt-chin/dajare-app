@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'home_test_setup.dart';
 import 'package:dajare_app/models/character_presentation.dart';
 import 'package:dajare_app/services/judging_sound.dart';
 import 'package:dajare_app/services/sound_settings.dart';
@@ -24,6 +26,8 @@ class FakeOutput implements SoundOutput {
 }
 
 void main() {
+  useHomeTestSetup();
+
   testWidgets('enabling sound on a result resumes ordinary BGM', (
     tester,
   ) async {
