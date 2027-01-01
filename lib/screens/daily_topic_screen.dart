@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../data/daily_topics.dart';
 import '../models/daily_topic.dart';
 import '../widgets/primary_action_button.dart';
-import 'dajare_input_screen.dart';
 
 class DailyTopicScreen extends StatefulWidget {
   const DailyTopicScreen({super.key, this.topic});
@@ -24,13 +23,8 @@ class _DailyTopicScreenState extends State<DailyTopicScreen> {
     _topic = widget.topic ?? selectDailyTopic(DateTime.now());
   }
 
-  void _openInput() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => DajareInputScreen(topicWord: _topic.word),
-      ),
-    );
-  }
+  /// 帶著題目回到既有的變身鏡。
+  void _createDajare() => Navigator.of(context).pop(_topic.word);
 
   @override
   Widget build(BuildContext context) {
@@ -101,7 +95,7 @@ class _DailyTopicScreenState extends State<DailyTopicScreen> {
                     key: const Key('create_dajare_button'),
                     label: 'ダジャレを作る',
                     icon: Icons.edit_rounded,
-                    onPressed: _openInput,
+                    onPressed: _createDajare,
                   ),
                   const SizedBox(height: 16),
                   PrimaryActionButton(

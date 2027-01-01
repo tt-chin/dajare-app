@@ -4,11 +4,18 @@ import 'package:flutter/material.dart';
 abstract final class MagicColors {
   /// 亮粉只用於裝飾與邊框；與墨色、白色的對比都低於 4.5:1，不可放一般文字。
   static const pink = Color(0xFFFF4F9F);
+
+  /// 天空頂端；比亮粉深一點，讓白色標題維持 3:1 以上。
+  static const skyTop = Color(0xFFF0388F);
   static const deepPink = Color(0xFFB3126B);
   static const ink = Color(0xFF5A0C3F);
   static const sun = Color(0xFFFFE04A);
   static const aqua = Color(0xFF52D3E4);
   static const milk = Color(0xFFFFF6FB);
+
+  /// 變身鏡的範例文字專用。在鏡面上約 2.5:1，是 code owner 核准的例外，
+  /// 不可用於其他文字。
+  static const hint = Color(0xFFA39EA2);
 
   static const softPink = Color(0xFFFFD9EB);
   static const softAqua = Color(0xFFD9F6FA);

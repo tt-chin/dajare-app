@@ -54,10 +54,35 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 - TestFlight：build 1.0.0 (3) 已於 2026-09-19 從 Xcode Organizer 以「TestFlight Internal Only」上傳，包含新版角色立繪與 4 秒評分動畫循環（前一版為 build 1.0.0 (2)）。IPA 約 122MB，主要來自角色立繪（每張約 5MB）（bundle ID `com.ttchin.dajareApp`，Cloud Managed Apple Distribution 簽章）。上傳前先在裝置上驗證 release build。Info.plist 已加入 `ITSAppUsesNonExemptEncryption = false`。launch image 仍是 Flutter 預設的佔位圖。team 中有一個先前嘗試時留下、未使用的 App ID `com.rtsai.dajareApp`。
 
 ## Task 16 進度
-- 已實作，等待審查：主題集中在 `lib/theme/magic_theme.dart`；主要按鈕改為黃色立體樣式。既有畫面只換新主題，版面與導覽不變。
-- `HeartGem`、`MagicSparkles`（`lib/widgets/magic_effects.dart`）已完成，但尚未放進任何畫面，由 Task 17、19 使用。緞帶、光環與文字光球留到 Task 19。
+- 已完成，PR #11 已合併：主題集中在 `lib/theme/magic_theme.dart`；主要按鈕改為黃色立體樣式。既有畫面只換新主題，版面與導覽不變。
+- `HeartGem`、`MagicSparkles`（`lib/widgets/magic_effects.dart`）已完成。星星已在 Task 17 放進變身鏡，寶石由 Task 19 使用。緞帶、光環與文字光球留到 Task 19。
 - 亮粉 `#FF4F9F` 與墨色、白色文字的對比都低於 4.5:1，只用於裝飾與邊框，不放一般文字。
 - iOS「減少動態效果」由 `ReduceMotionScope` 併入 `MediaQuery.disableAnimationsOf`，現有的判定與結果動畫也會生效。
 - 尚未驗證：實機外觀、實機開關「減少動態效果」、特效效能（放進畫面後才能量測）。
+
+## Task 17 進度
+- 已實作，等待審查：輸入、語音、判定與錯誤處理併入 `HomeScreen`，`DajareInputScreen` 已移除。鏡框在 `lib/widgets/magic_mirror.dart`，背景在 `magic_effects.dart` 的 `MagicBackground`。
+- `CharacterSettings.hasSavedSelection` 決定啟動時是否先選角色；沒有保存、值無效或讀取失敗都會先選。
+- 今日のお題以 `Navigator.pop` 把題目帶回變身鏡；図鑑沒有資料時的 `ダジャレを作る` 也是返回，不疊加新畫面。
+- iOS 沒有收起鍵盤的按鍵，所以點空白處會收起鍵盤，次要入口才會再出現。
+- 顯示名稱已改為「魔法ダジャレ」（iOS、Android、`MaterialApp.title`）。
+- 變身鏡的星星會一直循環，含 `HomeScreen` 的測試要使用 `test/home_test_setup.dart`，否則 `pumpAndSettle` 會逾時。
+- 尚未包含：35 秒等待上限與變身動畫（Task 19）。
+- PR #12 審查（2027-01-01）指出遲到的語音回呼會覆蓋文字，已在 `faf7f39` 修正；再次審查為有條件通過：
+  - `HomeScreen` 的每次辨識都有編號，送出判定或離開後忽略舊的回呼；手動停止時保留最後結果。
+  - `speech_to_text` 只有一組回呼，且安靜太久會自己停止，所以 `DeviceSpeechInputService` 會等上一次真正結束（最多 3 秒）才開始下一次。
+  - P2（手動輸入優先）已修正：使用者修改文字（含刪除、貼上）後，忽略該次語音之後的文字與狀態。準備中或聆聽中修改會取消辨識；已停止時只讓編號失效，不再取消，否則下一次語音要多等最多 3 秒。沒有修改時仍保留最後結果。
+  - P3（範例文字）已修正：code owner 決定採用 C 版（一般字重、`#A39EA2`，對比約 2.5:1），並核准為對比規定的例外，只限這段範例文字，見 `FLUTTER_UI_SPEC.md`。C 版已在 iPhone 13 mini 確認看得出是範例且可讀（2027-01-01，release build `36a183c`）。
+  - 檢查結果：`flutter analyze` 無問題，`flutter test` 124 個通過。
+- 實機驗證（2027-01-01，iPhone 13 mini，release build `6db46d2`）：外觀、鍵盤、星星動畫、範例文字、語音（一般辨識、停止後立刻打字、聆聽中打字、離開或送出後的遲到結果、連續辨識）、判定流程與「減少動態效果」均正常。特效的 FPS 與記憶體尚未量測，留到 Task 21。
+
+## Task 20 審查決定（PR #13）
+- code owner 於 2027-01-01 核准今日のお題、ダジャレ図鑑、せってい與首次選角色的新設計，實作提案保留在 PR #13。
+- 維持原本的順序：#12 合併 → Task 18 → Task 19 → #13 改以 `master` 為基底並整合 → Task 21 → Task 15 上架。
+- #13 合併前要修正：白色標題與返回圖示的對比（目前約 3.06～3.71:1）；愛心寶石分數在淺色切面與 3 倍文字下的可讀性，並補測試。
+- 實機：三個畫面的外觀與図鑑捲動已在 iPhone 13 mini 確認；図鑑 100 筆、大字排版、減少動態效果、背景行為與保存失敗等項目尚未確認，可併入 Task 21。
+
+## Task 21 待確認風險
+- 部分 Android 13 以上裝置，語音套件查詢語言時可能沒有回應，畫面會停在「準備中」。這是依套件原始碼判斷的既有風險，尚未在實機重現，也尚未修正；待 Android 驗證時確認。
 
 當被要求執行 `Task XX` 時：閱讀相關規格、檢查 repo、只實作 XX、執行檢查、回報變更的檔案/指令/結果/手動步驟，然後停止。

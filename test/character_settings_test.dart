@@ -14,11 +14,14 @@ void main() {
     final settings = create();
     await settings.load();
     expect(settings.selected.value, CharacterId.characterA);
+    expect(settings.hasSavedSelection, isFalse);
     await settings.select(CharacterId.characterB);
+    expect(settings.hasSavedSelection, isTrue);
     expect(settings.selected.value, CharacterId.characterB);
     expect(stored, 'character_b');
     final restarted = create();
     await restarted.load();
+    expect(restarted.hasSavedSelection, isTrue);
     expect(restarted.selected.value, CharacterId.characterB);
     await restarted.select(CharacterId.characterA);
     expect(stored, 'character_a');
@@ -36,12 +39,14 @@ void main() {
       final settings = CharacterSettings(read: () async => stored);
       await settings.load();
       expect(settings.selected.value, CharacterId.characterA);
+      expect(settings.hasSavedSelection, stored == 'character_a');
     }
     final settings = CharacterSettings(
       read: () async => throw StateError('bad type'),
     );
     await settings.load();
     expect(settings.selected.value, CharacterId.characterA);
+    expect(settings.hasSavedSelection, isFalse);
   });
 
   test('failed save preserves selection', () async {

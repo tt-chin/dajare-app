@@ -4,7 +4,6 @@ import '../models/character_presentation.dart';
 import '../models/dajare_entry.dart';
 import '../services/dajare_collection_service.dart';
 import '../widgets/primary_action_button.dart';
-import 'dajare_input_screen.dart';
 
 typedef DajareEntriesLoader = Future<List<DajareEntry>> Function();
 
@@ -36,12 +35,6 @@ class _CollectionScreenState extends State<CollectionScreen> {
     setState(_load);
   }
 
-  void _openInput() {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const DajareInputScreen()));
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -70,7 +63,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
                   final entries = snapshot.data ?? const [];
                   if (entries.isEmpty) {
-                    return _CollectionEmpty(onCreate: _openInput);
+                    return _CollectionEmpty(
+                      onCreate: () => Navigator.of(context).pop(),
+                    );
                   }
 
                   return ListView.separated(
