@@ -85,6 +85,24 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// 使用者自己修改文字（含刪除、貼上）後，以手動輸入為準，忽略這次語音。
+  /// 程式套用辨識結果時不會觸發 `onChanged`。
+  void _onInputEdited(String _) {
+    setState(() {
+      if (_speechState == _SpeechInputState.initializing ||
+          _speechState == _SpeechInputState.listening) {
+        _stopSpeechInput();
+      } else {
+        // 已經停止就不再取消；等最後結果自然到達，下一次語音才不用多等。
+        _speechSession++;
+      }
+      // 文字已經不是語音的結果，不再顯示「声を文字にしたよ！」。
+      if (_speechState == _SpeechInputState.recognized) {
+        _speechState = _SpeechInputState.idle;
+      }
+    });
+  }
+
   void _setSpeechState(_SpeechInputState state) {
     setState(() => _speechState = state);
     _showMessage();
@@ -426,12 +444,14 @@ class _HomeScreenState extends State<HomeScreen> {
         ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
         decoration: const InputDecoration(
           hintText: '例：パンダがパンだ！',
+          hintStyle: TextStyle(color: MagicColors.hint),
           isDense: true,
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
           contentPadding: EdgeInsets.symmetric(vertical: 8),
         ),
+        onChanged: _onInputEdited,
         onSubmitted: (_) => _judgeDajare(),
       ),
       // 算法與送出時的檢查相同。置中顯示；內建的字數靠右，放大文字時會碰到鏡框。

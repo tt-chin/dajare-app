@@ -5,6 +5,7 @@ import 'package:dajare_app/screens/home_screen.dart';
 import 'package:dajare_app/screens/settings_screen.dart';
 import 'package:dajare_app/theme/magic_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'home_test_setup.dart';
@@ -485,6 +486,139 @@ void main() {
     speech.emitResult('ふとんがふっとんだ');
     await tester.pumpAndSettle();
     expect(inputText(tester), 'ふとんがふっとんだ');
+  });
+
+  testWidgets('editing after stopping by hand wins over the last result', (
+    tester,
+  ) async {
+    // 改寫、刪到空白、貼上都算手動修改。
+    for (final edited in ['じぶんの文字', '', 'ふとんがふとんが']) {
+      final speech = FakeSpeechInputService();
+      await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+      await tester.tap(_speech);
+      await tester.pump();
+      speech.emitResult('ふとんが');
+      await tester.pumpAndSettle();
+      await tester.tap(_speech);
+      await tester.pumpAndSettle();
+      await tester.enterText(_input, edited);
+      await tester.pumpAndSettle();
+      // 已停止的辨識不必再取消，否則下一次語音要多等。
+      expect(speech.cancelCount, 0);
+      final late = speech.callbacks;
+      late
+        ..result('ふとんがふっとんだ')
+        ..done()
+        ..noSpeech()
+        ..error();
+      await tester.pumpAndSettle();
+      expect(inputText(tester), edited);
+      expectNoSpeechMessage();
+      expect(find.text('声を文字にしたよ！'), findsNothing);
+
+      // 下一次語音照常運作，也不受上一次影響。
+      await tester.tap(_speech);
+      await tester.pumpAndSettle();
+      late
+        ..result('まえの文字')
+        ..done();
+      speech.emitResult('あたらしい文字');
+      await tester.pumpAndSettle();
+      expect(inputText(tester), 'あたらしい文字');
+      expect(find.byKey(const Key('speech_listening_message')), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('editing while listening stops the mic and keeps the edit', (
+    tester,
+  ) async {
+    final speech = FakeSpeechInputService();
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.tap(_speech);
+    await tester.pump();
+    // 程式套用的部分結果不能結束自己這次辨識。
+    speech.emitResult('ふとんが');
+    await tester.pumpAndSettle();
+    speech.emitResult('ふとんがふっ');
+    await tester.pumpAndSettle();
+    expect(inputText(tester), 'ふとんがふっ');
+    expect(speech.cancelCount, 0);
+    expect(find.byKey(const Key('speech_listening_message')), findsOneWidget);
+
+    await tester.enterText(_input, 'じぶんの文字');
+    await tester.pumpAndSettle();
+    expect(speech.cancelCount, 1);
+    speech.emitResult('ふとんがふっとんだ');
+    await tester.pumpAndSettle();
+    expect(inputText(tester), 'じぶんの文字');
+    expectNoSpeechMessage();
+    expect(find.text('声を文字にしたよ！'), findsNothing);
+
+    // 繼續打字不會重複取消。
+    await tester.enterText(_input, 'じぶんの文字だ');
+    await tester.pumpAndSettle();
+    expect(speech.cancelCount, 1);
+  });
+
+  testWidgets('editing before a slow stop finishes keeps the edit', (
+    tester,
+  ) async {
+    final stopping = Completer<void>();
+    final speech = FakeSpeechInputService(stopping: stopping.future);
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.tap(_speech);
+    await tester.pump();
+    speech.emitResult('ふとんが');
+    await tester.pumpAndSettle();
+    await tester.tap(_speech);
+    await tester.pump();
+    await tester.enterText(_input, 'じぶんの文字');
+    await tester.pump();
+    stopping.complete();
+    speech.emitResult('ふとんがふっとんだ');
+    await tester.pumpAndSettle();
+    expect(inputText(tester), 'じぶんの文字');
+    expectNoSpeechMessage();
+    expect(find.text('声を文字にしたよ！'), findsNothing);
+  });
+
+  testWidgets('editing while the mic prepares never starts listening', (
+    tester,
+  ) async {
+    final ready = Completer<void>();
+    final speech = FakeSpeechInputService(ready: ready.future);
+    await tester.pumpWidget(_app(HomeScreen(speechInputService: speech)));
+    await tester.tap(_speech);
+    await tester.pump();
+    await tester.enterText(_input, 'じぶんの文字');
+    await tester.pump();
+    ready.complete();
+    await tester.pumpAndSettle();
+    expect(speech.listenCalled, isFalse);
+    expect(inputText(tester), 'じぶんの文字');
+    expectNoSpeechMessage();
+
+    await tester.tap(_speech);
+    await tester.pumpAndSettle();
+    expect(speech.listenCount, 1);
+  });
+
+  testWidgets('the example text is lighter than the input text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_app(const HomeScreen()));
+    final hint = tester
+        .renderObject<RenderParagraph>(find.text('例：パンダがパンだ！'))
+        .text
+        .style!
+        .color!;
+    final input = tester
+        .widget<EditableText>(find.byType(EditableText))
+        .style
+        .color!;
+    expect(hint, MagicColors.hint);
+    expect(hint.computeLuminance(), greaterThan(input.computeLuminance() + .1));
   });
 
   testWidgets('tapping the background closes the keyboard', (tester) async {
