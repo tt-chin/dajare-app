@@ -2,19 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../theme/magic_theme.dart';
 
+/// 主要操作用的長條按鈕。次要操作使用 `PowderButton`。
 class PrimaryActionButton extends StatelessWidget {
   const PrimaryActionButton({
     super.key,
     required this.label,
     required this.icon,
     required this.onPressed,
-    this.isPrimary = true,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback? onPressed;
-  final bool isPrimary;
 
   @override
   Widget build(BuildContext context) {
@@ -34,31 +33,22 @@ class PrimaryActionButton extends StatelessWidget {
       ),
     );
 
-    if (isPrimary) {
-      return FilledButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon),
-        label: Text(label),
-        style: style.copyWith(
-          backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
-          foregroundColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.disabled)
-                ? MagicColors.disabledText
-                : MagicColors.ink,
-          ),
-          elevation: const WidgetStatePropertyAll(0),
-          backgroundBuilder: _buildRaisedBackground,
-        ),
-        // 有 backgroundBuilder 時預設會裁切，會切掉按鈕下緣的厚度。
-        clipBehavior: Clip.none,
-      );
-    }
-
-    return OutlinedButton.icon(
+    return FilledButton.icon(
       onPressed: onPressed,
       icon: Icon(icon),
       label: Text(label),
-      style: style,
+      style: style.copyWith(
+        backgroundColor: const WidgetStatePropertyAll(Colors.transparent),
+        foregroundColor: WidgetStateProperty.resolveWith(
+          (states) => states.contains(WidgetState.disabled)
+              ? MagicColors.disabledText
+              : MagicColors.ink,
+        ),
+        elevation: const WidgetStatePropertyAll(0),
+        backgroundBuilder: _buildRaisedBackground,
+      ),
+      // 有 backgroundBuilder 時預設會裁切，會切掉按鈕下緣的厚度。
+      clipBehavior: Clip.none,
     );
   }
 

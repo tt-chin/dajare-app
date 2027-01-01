@@ -6,6 +6,7 @@ import '../theme/magic_theme.dart';
 import '../widgets/magic_card.dart';
 import '../widgets/magic_effects.dart';
 import '../widgets/magic_scaffold.dart';
+import '../widgets/powder_button.dart';
 import '../widgets/primary_action_button.dart';
 
 class DailyTopicScreen extends StatefulWidget {
@@ -125,14 +126,16 @@ class _DailyTopicScreenState extends State<DailyTopicScreen> {
                   onPressed: _createDajare,
                 ),
                 const SizedBox(height: 16),
-                PrimaryActionButton(
-                  key: const Key('show_hint_button'),
-                  label: 'ヒントをみる',
-                  icon: Icons.lightbulb_outline_rounded,
-                  isPrimary: false,
-                  onPressed: _showHint
-                      ? null
-                      : () => setState(() => _showHint = true),
+                Center(
+                  child: PowderButton(
+                    key: const Key('show_hint_button'),
+                    label: 'ヒントをみる',
+                    icon: Icons.lightbulb_outline_rounded,
+                    color: PowderColor.milk,
+                    onPressed: _showHint
+                        ? null
+                        : () => setState(() => _showHint = true),
+                  ),
                 ),
               ],
             ),

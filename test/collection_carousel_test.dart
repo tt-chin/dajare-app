@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:dajare_app/models/dajare_entry.dart';
 import 'package:dajare_app/screens/collection_screen.dart';
 import 'package:dajare_app/theme/magic_theme.dart';
+import 'package:dajare_app/widgets/powder_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,12 +65,7 @@ Rect _card(WidgetTester tester, int index) =>
     tester.getRect(find.byKey(Key('collection_entry_$index')));
 
 bool _enabled(WidgetTester tester, Finder button) =>
-    tester
-        .widget<IconButton>(
-          find.descendant(of: button, matching: find.byType(IconButton)),
-        )
-        .onPressed !=
-    null;
+    tester.widget<PowderButton>(button).onPressed != null;
 
 void main() {
   useHomeTestSetup();

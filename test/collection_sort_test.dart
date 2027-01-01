@@ -1,6 +1,7 @@
 import 'package:dajare_app/models/dajare_entry.dart';
 import 'package:dajare_app/screens/collection_screen.dart';
 import 'package:dajare_app/theme/magic_theme.dart';
+import 'package:dajare_app/widgets/powder_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -73,7 +74,12 @@ Future<void> _choose(WidgetTester tester, String label) async {
 
 /// 直接選取而不等選單動畫，用來模擬卡片還在移動時就切換。
 void _chooseNow(WidgetTester tester, String name) {
-  final dynamic button = tester.widget(_sort);
+  final dynamic button = tester.widget(
+    find.ancestor(
+      of: _sort,
+      matching: find.byWidgetPredicate((widget) => widget is PopupMenuButton),
+    ),
+  );
   final dynamic item = (button.itemBuilder(tester.element(_sort)) as List)
       .firstWhere((dynamic item) => item.key == Key('collection_sort_$name'));
   button.onSelected(item.value);
@@ -93,12 +99,7 @@ void _expectCard(WidgetTester tester, int index, String text) {
 }
 
 bool _enabled(WidgetTester tester, Finder button) =>
-    tester
-        .widget<IconButton>(
-          find.descendant(of: button, matching: find.byType(IconButton)),
-        )
-        .onPressed !=
-    null;
+    tester.widget<PowderButton>(button).onPressed != null;
 
 void main() {
   useHomeTestSetup();

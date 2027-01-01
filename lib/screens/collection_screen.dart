@@ -9,6 +9,7 @@ import '../theme/magic_theme.dart';
 import '../widgets/magic_card.dart';
 import '../widgets/magic_effects.dart';
 import '../widgets/magic_scaffold.dart';
+import '../widgets/powder_button.dart';
 import '../widgets/primary_action_button.dart';
 
 typedef DajareEntriesLoader = Future<List<DajareEntry>> Function();
@@ -342,10 +343,13 @@ class _CollectionCarouselState extends State<_CollectionCarousel> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _ArrowButton(
+              PowderButton(
                 key: const Key('collection_previous'),
                 icon: Icons.arrow_back_rounded,
                 label: 'まえのダジャレ',
+                labelPosition: PowderLabel.hidden,
+                color: PowderColor.gold,
+                size: 56,
                 onPressed: _index > 0 ? () => _move(-1) : null,
               ),
               Flexible(
@@ -376,10 +380,13 @@ class _CollectionCarouselState extends State<_CollectionCarousel> {
                   ),
                 ),
               ),
-              _ArrowButton(
+              PowderButton(
                 key: const Key('collection_next'),
                 icon: Icons.arrow_forward_rounded,
                 label: 'つぎのダジャレ',
+                labelPosition: PowderLabel.hidden,
+                color: PowderColor.gold,
+                size: 56,
                 onPressed: _index < count - 1 ? () => _move(1) : null,
               ),
             ],
@@ -390,84 +397,44 @@ class _CollectionCarouselState extends State<_CollectionCarousel> {
   }
 }
 
-class _SortButton extends StatelessWidget {
+class _SortButton extends StatefulWidget {
   const _SortButton({required this.sort, required this.onSelected});
 
   final _CollectionSort sort;
   final ValueChanged<_CollectionSort> onSelected;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    child: PopupMenuButton<_CollectionSort>(
-      key: const Key('collection_sort'),
-      // 按鈕本身已有文字，不需要再讀一次提示。
-      tooltip: '',
-      position: PopupMenuPosition.under,
-      color: MagicColors.milk,
-      borderRadius: magicButtonRadius,
-      onSelected: onSelected,
-      itemBuilder: (context) => [
-        for (final option in _CollectionSort.values)
-          CheckedPopupMenuItem(
-            key: Key('collection_sort_${option.name}'),
-            value: option,
-            checked: option == sort,
-            child: Text(option.label),
-          ),
-      ],
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 48),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: magicButtonRadius,
-          border: Border.all(color: MagicColors.pink, width: 2),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.swap_vert_rounded, color: MagicColors.deepPink),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                '並び替え：${sort.label}',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  color: MagicColors.deepPink,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+  State<_SortButton> createState() => _SortButtonState();
 }
 
-class _ArrowButton extends StatelessWidget {
-  const _ArrowButton({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback? onPressed;
+class _SortButtonState extends State<_SortButton> {
+  final _menu = GlobalKey<PopupMenuButtonState<_CollectionSort>>();
 
   @override
-  Widget build(BuildContext context) => IconButton.filled(
-    icon: Icon(icon, size: 30),
-    tooltip: label,
-    onPressed: onPressed,
-    style: IconButton.styleFrom(
-      fixedSize: const Size.square(56),
-      backgroundColor: MagicColors.buttonBottom,
-      foregroundColor: MagicColors.ink,
-      disabledBackgroundColor: MagicColors.disabledFill,
-      disabledForegroundColor: MagicColors.disabledText,
+  Widget build(BuildContext context) => PopupMenuButton<_CollectionSort>(
+    key: _menu,
+    // 點擊由裡面的粉餅按鈕處理，才有按下與焦點的樣式；這裡只負責選單。
+    enabled: false,
+    tooltip: '',
+    position: PopupMenuPosition.under,
+    color: MagicColors.milk,
+    onSelected: widget.onSelected,
+    itemBuilder: (context) => [
+      for (final option in _CollectionSort.values)
+        CheckedPopupMenuItem(
+          key: Key('collection_sort_${option.name}'),
+          value: option,
+          checked: option == widget.sort,
+          child: Text(option.label),
+        ),
+    ],
+    child: PowderButton(
+      key: const Key('collection_sort'),
+      label: '並び替え：${widget.sort.label}',
+      icon: Icons.swap_vert_rounded,
+      labelPosition: PowderLabel.beside,
+      size: 48,
+      onPressed: () => _menu.currentState!.showButtonMenu(),
     ),
   );
 }

@@ -11,6 +11,7 @@ import '../widgets/character_performance.dart';
 import '../widgets/magic_card.dart';
 import '../widgets/magic_effects.dart';
 import '../widgets/magic_mirror.dart';
+import '../widgets/powder_button.dart';
 import '../widgets/primary_action_button.dart';
 import 'collection_screen.dart';
 import 'daily_topic_screen.dart';
@@ -311,6 +312,33 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildMirror(BuildContext context) {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final message = _buildMessage(context);
+    final secondaryActions = [
+      PowderButton(
+        label: '今日のお題',
+        icon: Icons.lightbulb_rounded,
+        onPressed: _openDailyTopic,
+      ),
+      PowderButton(
+        label: 'ダジャレ図鑑',
+        icon: Icons.menu_book_rounded,
+        color: PowderColor.aqua,
+        onPressed: () => _open<void>(const CollectionScreen()),
+      ),
+      PowderButton(
+        label: 'せってい',
+        icon: Icons.settings_rounded,
+        color: PowderColor.lilac,
+        onPressed: () => _open<void>(const SettingsScreen()),
+      ),
+    ];
+    // 空間足夠時，按鈕放在鏡子四角；否則依序排在鏡子下方。
+    // 文字再大一點，「ダジャレ図鑑」在四角就會折行。
+    final screen = MediaQuery.sizeOf(context);
+    final useCorners =
+        !keyboardOpen &&
+        screen.width >= 360 &&
+        screen.height >= 700 &&
+        MediaQuery.textScalerOf(context).scale(10) <= 10.5;
 
     return Scaffold(
       // 點空白處收起鍵盤；iOS 沒有其他方式可以收起。
@@ -340,10 +368,20 @@ class _HomeScreenState extends State<HomeScreen> {
                               _MirrorStage(
                                 key: const ValueKey('mirror_stage'),
                                 compact: keyboardOpen,
+                                corners: useCorners
+                                    ? [
+                                        ...secondaryActions,
+                                        _buildSpeechButton(PowderLabel.below),
+                                      ]
+                                    : const [],
                                 child: _buildInput(context),
                               ),
-                              const SizedBox(height: 8),
-                              Center(child: _buildSpeechButton()),
+                              if (!useCorners) ...[
+                                const SizedBox(height: 8),
+                                Center(
+                                  child: _buildSpeechButton(PowderLabel.beside),
+                                ),
+                              ],
                               // 放在按鈕下方，聆聽中「おわる」才不會被推出畫面。
                               if (message != null) ...[
                                 const SizedBox(height: 8),
@@ -359,15 +397,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                 ),
                               ],
-                              if (!keyboardOpen) ...[
+                              if (!keyboardOpen && !useCorners) ...[
                                 const SizedBox(height: 12),
-                                _SecondaryActions(
-                                  onDailyTopic: _openDailyTopic,
-                                  onCollection: () =>
-                                      _open<void>(const CollectionScreen()),
-                                  onSettings: () =>
-                                      _open<void>(const SettingsScreen()),
-                                ),
+                                _SecondaryActions(buttons: secondaryActions),
                               ],
                             ],
                           ),
@@ -478,23 +510,21 @@ class _HomeScreenState extends State<HomeScreen> {
     ],
   );
 
-  Widget _buildSpeechButton() {
+  Widget _buildSpeechButton(PowderLabel labelPosition) {
     final listening = _speechState == _SpeechInputState.listening;
     final initializing = _speechState == _SpeechInputState.initializing;
     return Semantics(
       button: true,
       label: listening ? '音声入力を止める' : '声でダジャレを入力する',
-      child: OutlinedButton.icon(
+      child: PowderButton(
         key: const Key('speech_input_button'),
-        style: OutlinedButton.styleFrom(minimumSize: const Size(160, 48)),
+        label: listening ? 'おわる' : '声で入れる',
+        icon: listening ? Icons.stop_circle_rounded : Icons.mic_rounded,
+        color: PowderColor.milk,
+        labelPosition: labelPosition,
+        size: labelPosition == PowderLabel.beside ? 48 : 68,
+        busy: initializing,
         onPressed: initializing ? null : _toggleSpeechInput,
-        icon: initializing
-            ? const SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : Icon(listening ? Icons.stop_circle_rounded : Icons.mic_rounded),
-        label: Text(listening ? 'おわる' : '声で入れる'),
       ),
     );
   }
@@ -552,10 +582,18 @@ class _Title extends StatelessWidget {
 }
 
 /// 角色從鏡子後方探出上半身；鍵盤開啟或螢幕較短時縮小角色。
+///
+/// [corners] 依序放在左上、右上、左下、右下；不放時傳空清單。
 class _MirrorStage extends StatelessWidget {
-  const _MirrorStage({super.key, required this.compact, required this.child});
+  const _MirrorStage({
+    super.key,
+    required this.compact,
+    required this.corners,
+    required this.child,
+  });
 
   final bool compact;
+  final List<Widget> corners;
   final Widget child;
 
   @override
@@ -566,72 +604,50 @@ class _MirrorStage extends StatelessWidget {
         : shortScreen
         ? 150.0
         : 290.0;
-    return CharacterPeek(
-      characterHeight: characterHeight,
-      imageKey: const Key('home_character_asset'),
-      child: MagicMirror(compact: compact, child: child),
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Padding(
+          // 下方的按鈕會超出鏡子，留在範圍內才點得到。
+          padding: EdgeInsets.only(bottom: corners.isEmpty ? 0 : 44),
+          child: CharacterPeek(
+            characterHeight: characterHeight,
+            imageKey: const Key('home_character_asset'),
+            child: MagicMirror(compact: compact, child: child),
+          ),
+        ),
+        for (final (index, button) in corners.indexed)
+          Positioned(
+            top: index < 2 ? 12 : null,
+            bottom: index < 2 ? null : 0,
+            left: index.isEven ? 0 : null,
+            right: index.isEven ? null : 0,
+            // 同寬，四個粉餅才會左右對齊。
+            width: 92,
+            child: Center(heightFactor: 1, child: button),
+          ),
+      ],
     );
   }
 }
 
-/// 次要入口；放大文字時改為直排，避免標籤擠在一起。
+/// 鏡子下方的次要入口；放大文字時改為直排，避免標籤擠在一起。
 class _SecondaryActions extends StatelessWidget {
-  const _SecondaryActions({
-    required this.onDailyTopic,
-    required this.onCollection,
-    required this.onSettings,
-  });
+  const _SecondaryActions({required this.buttons});
 
-  final VoidCallback onDailyTopic;
-  final VoidCallback onCollection;
-  final VoidCallback onSettings;
+  final List<Widget> buttons;
 
   @override
   Widget build(BuildContext context) {
-    final buttons = [
-      _button(context, Icons.lightbulb_rounded, '今日のお題', onDailyTopic),
-      _button(context, Icons.menu_book_rounded, 'ダジャレ図鑑', onCollection),
-      _button(context, Icons.settings_rounded, 'せってい', onSettings),
-    ];
     if (MediaQuery.textScalerOf(context).scale(10) > 13) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 8,
-        children: buttons,
-      );
+      return Column(spacing: 8, children: buttons);
     }
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
       children: [for (final button in buttons) Expanded(child: button)],
     );
   }
-
-  Widget _button(
-    BuildContext context,
-    IconData icon,
-    String label,
-    VoidCallback onPressed,
-  ) => OutlinedButton(
-    style: OutlinedButton.styleFrom(
-      minimumSize: const Size(48, 56),
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(18)),
-      ),
-      textStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
-        fontWeight: FontWeight.w800,
-        letterSpacing: 0,
-      ),
-    ),
-    onPressed: onPressed,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 22),
-        Text(label, textAlign: TextAlign.center),
-      ],
-    ),
-  );
 }
 
 enum _SpeechInputState {

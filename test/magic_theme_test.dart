@@ -112,61 +112,55 @@ void main() {
     );
   });
 
-  for (final isPrimary in [true, false]) {
-    testWidgets(
-      'large wrapped label stays inside the button (primary: $isPrimary)',
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 568);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        const label = 'ダジャレを入力する';
-        for (final scale in [2.0, 3.0]) {
-          await tester.pumpWidget(
-            _app(
-              MediaQuery(
-                data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: PrimaryActionButton(
-                    label: label,
-                    icon: Icons.star,
-                    isPrimary: isPrimary,
-                    onPressed: () {},
-                  ),
-                ),
+  testWidgets('large wrapped label stays inside the button', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const label = 'ダジャレを入力する';
+    for (final scale in [2.0, 3.0]) {
+      await tester.pumpWidget(
+        _app(
+          MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: PrimaryActionButton(
+                label: label,
+                icon: Icons.star,
+                onPressed: () {},
               ),
             ),
-          );
-          expect(tester.takeException(), isNull);
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
 
-          final button = tester.getRect(find.byType(PrimaryActionButton));
-          expect(button.height, greaterThan(56));
-          final material = tester.widget<Material>(
-            find.descendant(
-              of: find.byType(PrimaryActionButton),
-              matching: find.byType(Material),
-            ),
-          );
-          final shape = material.shape!.getOuterPath(button);
-          final text = tester.renderObject<RenderParagraph>(find.text(label));
-          final lines = text.getBoxesForSelection(
-            const TextSelection(baseOffset: 0, extentOffset: label.length),
-          );
-          for (final line in lines) {
-            final rect = line.toRect().shift(text.localToGlobal(Offset.zero));
-            for (final corner in [
-              rect.topLeft,
-              rect.topRight - const Offset(.01, 0),
-              rect.bottomLeft - const Offset(0, .01),
-              rect.bottomRight - const Offset(.01, .01),
-            ]) {
-              expect(shape.contains(corner), isTrue, reason: '$scale: $corner');
-            }
-          }
+      final button = tester.getRect(find.byType(PrimaryActionButton));
+      expect(button.height, greaterThan(56));
+      final material = tester.widget<Material>(
+        find.descendant(
+          of: find.byType(PrimaryActionButton),
+          matching: find.byType(Material),
+        ),
+      );
+      final shape = material.shape!.getOuterPath(button);
+      final text = tester.renderObject<RenderParagraph>(find.text(label));
+      final lines = text.getBoxesForSelection(
+        const TextSelection(baseOffset: 0, extentOffset: label.length),
+      );
+      for (final line in lines) {
+        final rect = line.toRect().shift(text.localToGlobal(Offset.zero));
+        for (final corner in [
+          rect.topLeft,
+          rect.topRight - const Offset(.01, 0),
+          rect.bottomLeft - const Offset(0, .01),
+          rect.bottomRight - const Offset(.01, .01),
+        ]) {
+          expect(shape.contains(corner), isTrue, reason: '$scale: $corner');
         }
-      },
-    );
-  }
+      }
+    }
+  });
 
   test('disabled secondary button has a muted border', () {
     final side = buildMagicTheme().outlinedButtonTheme.style!.side!;

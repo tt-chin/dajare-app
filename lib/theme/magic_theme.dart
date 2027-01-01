@@ -26,6 +26,11 @@ abstract final class MagicColors {
   static const disabledFill = Color(0xFFEEDFE8);
   static const disabledText = Color(0xFF7A5069);
 
+  /// 次要操作的粉餅外框；金色留給變身鏡與主要按鈕。
+  static const powderRimTop = Color(0xFFF7BDD6);
+  static const powderRimBottom = Color(0xFFE992B8);
+  static const powderEdge = Color(0xFFB4527D);
+
   static const gemEdge = Color(0xFFC97508);
   static const gemRim = Color(0xFFFFD23D);
 }

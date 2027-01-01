@@ -7,7 +7,7 @@
 
 ## 建議結構
 `lib/screens/`、`lib/models/`、`lib/services/`、`lib/widgets/`。
-可重用的候選元件：`PrimaryActionButton`、`ScoreCard`、`CharacterReaction`。不得過度把只用一次的 UI 元件化。
+可重用的候選元件：`PrimaryActionButton`（主要操作）、`PowderButton`（次要操作）、`ScoreCard`、`CharacterReaction`。不得過度把只用一次的 UI 元件化。
 
 ## 狀態/導覽
 使用簡單的 `idle/submitting/success/error`。使用標準 Flutter 導覽；`HomeScreen` 是中心。MVP 不得只為了這個目的導入 Riverpod/BLoC/Redux/DI。
