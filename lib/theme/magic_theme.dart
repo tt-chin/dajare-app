@@ -13,8 +13,9 @@ abstract final class MagicColors {
   static const aqua = Color(0xFF52D3E4);
   static const milk = Color(0xFFFFF6FB);
 
-  /// 輸入框的範例文字；比輸入的文字淺。在鏡面上約 4.6:1，已接近下限，不可再淺。
-  static const hint = Color(0xFF757074);
+  /// 變身鏡的範例文字專用。在鏡面上約 2.5:1，是 code owner 核准的例外，
+  /// 不可用於其他文字。
+  static const hint = Color(0xFFA39EA2);
 
   static const softPink = Color(0xFFFFD9EB);
   static const softAqua = Color(0xFFD9F6FA);

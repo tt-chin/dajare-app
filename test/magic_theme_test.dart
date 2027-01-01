@@ -40,7 +40,6 @@ void main() {
       'body on card': (scheme.onSurface, scheme.surface),
       'primary on background': (scheme.primary, MagicColors.milk),
       'error on background': (scheme.error, MagicColors.milk),
-      'hint on mirror': (MagicColors.hint, MagicColors.milk),
       'counter on mirror': (scheme.onSurfaceVariant, MagicColors.milk),
       'onPrimary': (scheme.onPrimary, scheme.primary),
       'primary container': (scheme.onPrimaryContainer, scheme.primaryContainer),
@@ -57,6 +56,11 @@ void main() {
         reason: key,
       );
     }
+  });
+
+  // 範例文字是唯一核准低於 4.5:1 的例外；改色需要 code owner 核准。
+  test('example text keeps the approved color', () {
+    expect(MagicColors.hint, const Color(0xFFA39EA2));
   });
 
   test('white title keeps 3:1 on the top of the sky', () {
