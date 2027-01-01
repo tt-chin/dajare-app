@@ -444,7 +444,11 @@ class _HomeScreenState extends State<HomeScreen> {
         ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
         decoration: const InputDecoration(
           hintText: '例：パンダがパンだ！',
-          hintStyle: TextStyle(color: MagicColors.hint),
+          // 不沿用輸入文字的粗體，看起來才夠淡。
+          hintStyle: TextStyle(
+            color: MagicColors.hint,
+            fontWeight: FontWeight.w400,
+          ),
           isDense: true,
           border: InputBorder.none,
           enabledBorder: InputBorder.none,

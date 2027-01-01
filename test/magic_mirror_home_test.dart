@@ -611,14 +611,15 @@ void main() {
     final hint = tester
         .renderObject<RenderParagraph>(find.text('例：パンダがパンだ！'))
         .text
-        .style!
-        .color!;
-    final input = tester
-        .widget<EditableText>(find.byType(EditableText))
-        .style
-        .color!;
-    expect(hint, MagicColors.hint);
-    expect(hint.computeLuminance(), greaterThan(input.computeLuminance() + .1));
+        .style!;
+    final input = tester.widget<EditableText>(find.byType(EditableText)).style;
+    expect(hint.color, MagicColors.hint);
+    expect(hint.fontWeight, FontWeight.w400);
+    expect(input.fontWeight, FontWeight.w800);
+    expect(
+      hint.color!.computeLuminance(),
+      greaterThan(input.color!.computeLuminance() + .1),
+    );
   });
 
   testWidgets('tapping the background closes the keyboard', (tester) async {
