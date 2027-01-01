@@ -7,18 +7,21 @@ import '../models/dajare_result.dart';
 import '../services/dajare_service.dart';
 import '../services/speech_input_service.dart';
 import '../theme/magic_theme.dart';
-import '../widgets/character_performance.dart';
 import '../widgets/magic_card.dart';
 import '../widgets/magic_effects.dart';
 import '../widgets/magic_mirror.dart';
 import '../widgets/powder_button.dart';
 import '../widgets/primary_action_button.dart';
+import '../widgets/transformation_view.dart';
 import 'collection_screen.dart';
 import 'daily_topic_screen.dart';
 import 'result_screen.dart';
 import 'settings_screen.dart';
 
 const int maxDajareLength = 80;
+
+/// app 端等待判定的上限。比 Functions 的 30 秒長，讓後端先回報錯誤。
+const judgeTimeout = Duration(seconds: 35);
 
 /// 變身鏡：Home 與輸入合併的中心畫面。
 class HomeScreen extends StatefulWidget {
@@ -250,15 +253,13 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final judgeDajare =
           widget.judgeDajare ?? const DajareService().judgeDajare;
-      final result = await judgeDajare(text);
+      // 逾時後才到的成功或失敗，都會由 timeout 忽略。
+      final result = await judgeDajare(text).timeout(judgeTimeout);
       if (!mounted) {
         return;
       }
 
-      setState(() => _isSubmitting = false);
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => ResultScreen(result: result)),
-      );
+      _showResult(result);
     } on DajareRateLimitedException {
       if (!mounted) return;
       setState(() {
@@ -279,35 +280,30 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  void _showResult(DajareResult result) {
+    void endJudging() {
+      if (mounted && _isSubmitting) setState(() => _isSubmitting = false);
+    }
+
+    final route = _ResultRoute(builder: (_) => ResultScreen(result: result));
+    final closed = Navigator.of(context).push(route);
+    // 淡入期間保留變身畫面，變身鏡才不會在中間閃一下。
+    route.animation!.addStatusListener((status) {
+      if (status != AnimationStatus.forward) endJudging();
+    });
+    // 第一幀之前就返回時不會收到上面的狀態，所以關閉時再確認一次。
+    unawaited(closed.whenComplete(endJudging));
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_isSubmitting,
-      child: _isSubmitting ? _buildJudging() : _buildMirror(context),
+      child: _isSubmitting
+          ? TransformationView(text: _controller.text)
+          : _buildMirror(context),
     );
   }
-
-  Widget _buildJudging() => const Scaffold(
-    body: SafeArea(
-      child: Center(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CharacterPerformance(
-                reaction: CharacterReaction.normal,
-                imageKey: Key('judging_character_asset'),
-              ),
-              CircularProgressIndicator(),
-              SizedBox(height: 16),
-              Text('ダジャレチェック中！', textAlign: TextAlign.center),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 
   Widget _buildMirror(BuildContext context) {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
@@ -559,6 +555,38 @@ class _HomeScreenState extends State<HomeScreen> {
     if (text == null) return null;
     return Text(text, key: key, textAlign: TextAlign.center);
   }
+}
+
+/// 用很短的淡入顯示結果；返回時沿用平台原本的動畫與手勢。
+class _ResultRoute extends MaterialPageRoute<void> {
+  _ResultRoute({required super.builder});
+
+  /// 淡入只用一次。滑動返回時狀態也會是 forward，不能只看狀態判斷。
+  bool _entered = false;
+
+  @override
+  TickerFuture didPush() =>
+      super.didPush()..whenCompleteOrCancel(() => _entered = true);
+
+  /// 後方的畫面維持不動，淡入時變身畫面才不會往旁邊滑。
+  @override
+  bool canTransitionFrom(TransitionRoute<dynamic> previousRoute) => false;
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 150);
+
+  @override
+  Duration get reverseTransitionDuration => super.transitionDuration;
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => !_entered && animation.status == AnimationStatus.forward
+      ? FadeTransition(opacity: animation, child: child)
+      : super.buildTransitions(context, animation, secondaryAnimation, child);
 }
 
 class _Title extends StatelessWidget {

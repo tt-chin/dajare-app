@@ -167,7 +167,9 @@ void main() {
       await tester.pump();
       expect(find.byKey(const Key('result_character_asset')), findsOneWidget);
       expect(find.byKey(const Key('result_comment')), findsNothing);
-      await tester.pumpAndSettle();
+      // 星星會一直循環，所以不用 pumpAndSettle；700ms 後的下一幀才算完成。
+      await tester.pump(const Duration(milliseconds: 717));
+      await tester.pump();
       expect(find.byKey(const Key('judging_character_asset')), findsNothing);
       expect(find.text('75点'), findsOneWidget);
       expect(find.text('たのしいね！'), findsOneWidget);
