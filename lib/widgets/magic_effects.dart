@@ -19,7 +19,7 @@ class HeartGem extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           const Positioned.fill(
-            child: _DecorationLayer(
+            child: DecorationLayer(
               child: CustomPaint(painter: _HeartGemPainter()),
             ),
           ),
@@ -33,16 +33,45 @@ class HeartGem extends StatelessWidget {
 /// 緩慢閃爍的星星，放在 `Stack` 中填滿可用空間。
 ///
 /// 減少動畫、app 不在前景或 [animate] 為 false 時停止，並顯示靜態星星。
-class MagicSparkles extends StatefulWidget {
+class MagicSparkles extends StatelessWidget {
   const MagicSparkles({super.key, this.animate = true});
 
   final bool animate;
 
   @override
-  State<MagicSparkles> createState() => _MagicSparklesState();
+  Widget build(BuildContext context) => MagicLoop(
+    duration: const Duration(seconds: 4),
+    animate: animate,
+    builder: (context, progress) => DecorationLayer(
+      child: CustomPaint(
+        painter: _SparklesPainter(progress),
+        size: Size.infinite,
+      ),
+    ),
+  );
 }
 
-class _MagicSparklesState extends State<MagicSparkles>
+/// 裝飾特效共用的循環，[builder] 會拿到 0～1 的進度。
+///
+/// 減少動畫、app 不在前景或 [animate] 為 false 時停止。
+class MagicLoop extends StatefulWidget {
+  const MagicLoop({
+    super.key,
+    required this.duration,
+    required this.builder,
+    this.animate = true,
+  });
+
+  final Duration duration;
+  final Widget Function(BuildContext context, Animation<double> progress)
+  builder;
+  final bool animate;
+
+  @override
+  State<MagicLoop> createState() => _MagicLoopState();
+}
+
+class _MagicLoopState extends State<MagicLoop>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _controller;
   bool _active = true;
@@ -53,10 +82,7 @@ class _MagicSparklesState extends State<MagicSparkles>
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _active = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 4),
-    );
+    _controller = AnimationController(vsync: this, duration: widget.duration);
   }
 
   @override
@@ -66,7 +92,7 @@ class _MagicSparklesState extends State<MagicSparkles>
   }
 
   @override
-  void didUpdateWidget(MagicSparkles oldWidget) {
+  void didUpdateWidget(MagicLoop oldWidget) {
     super.didUpdateWidget(oldWidget);
     _updateAnimation();
   }
@@ -95,12 +121,7 @@ class _MagicSparklesState extends State<MagicSparkles>
   }
 
   @override
-  Widget build(BuildContext context) => _DecorationLayer(
-    child: CustomPaint(
-      painter: _SparklesPainter(_controller),
-      size: Size.infinite,
-    ),
-  );
+  Widget build(BuildContext context) => widget.builder(context, _controller);
 }
 
 /// 變身鏡的粉色天空、彩虹與雲。底色是亮粉，一般文字要放在白底元件上。
@@ -108,14 +129,14 @@ class MagicBackground extends StatelessWidget {
   const MagicBackground({super.key});
 
   @override
-  Widget build(BuildContext context) => const _DecorationLayer(
+  Widget build(BuildContext context) => const DecorationLayer(
     child: CustomPaint(painter: _BackgroundPainter(), size: Size.infinite),
   );
 }
 
 /// 裝飾層共用設定：不擋觸控、不給螢幕閱讀器、隔離重繪。
-class _DecorationLayer extends StatelessWidget {
-  const _DecorationLayer({required this.child});
+class DecorationLayer extends StatelessWidget {
+  const DecorationLayer({super.key, required this.child});
 
   final Widget child;
 
@@ -125,21 +146,21 @@ class _DecorationLayer extends StatelessWidget {
   );
 }
 
+/// 以 200×200 為基準的愛心外框。
+final magicHeartPath = Path()
+  ..moveTo(100, 176)
+  ..cubicTo(70, 150, 10, 112, 10, 62)
+  ..cubicTo(10, 28, 34, 10, 58, 10)
+  ..cubicTo(78, 10, 92, 20, 100, 36)
+  ..cubicTo(108, 20, 122, 10, 142, 10)
+  ..cubicTo(166, 10, 190, 28, 190, 62)
+  ..cubicTo(190, 112, 130, 150, 100, 176)
+  ..close();
+
 class _HeartGemPainter extends CustomPainter {
   const _HeartGemPainter();
 
   static const _center = Offset(100, 93);
-
-  // 以 200×200 為基準的愛心外框。
-  static final _heart = Path()
-    ..moveTo(100, 176)
-    ..cubicTo(70, 150, 10, 112, 10, 62)
-    ..cubicTo(10, 28, 34, 10, 58, 10)
-    ..cubicTo(78, 10, 92, 20, 100, 36)
-    ..cubicTo(108, 20, 122, 10, 142, 10)
-    ..cubicTo(166, 10, 190, 28, 190, 62)
-    ..cubicTo(190, 112, 130, 150, 100, 176)
-    ..close();
 
   // 寶石切面：顏色與多邊形頂點。
   static const _facets = <(Color, List<Offset>)>[
@@ -197,16 +218,16 @@ class _HeartGemPainter extends CustomPainter {
     // 往下疊出金色厚度，再畫正面的金框。
     final edge = Paint()..color = MagicColors.gemEdge;
     for (var depth = 12.0; depth > 0; depth -= 2) {
-      canvas.drawPath(_heart.shift(Offset(0, depth)), edge);
+      canvas.drawPath(magicHeartPath.shift(Offset(0, depth)), edge);
     }
-    canvas.drawPath(_heart, Paint()..color = MagicColors.gemRim);
+    canvas.drawPath(magicHeartPath, Paint()..color = MagicColors.gemRim);
 
     canvas
       ..translate(_center.dx, _center.dy)
       ..scale(.88)
       ..translate(-_center.dx, -_center.dy)
-      ..clipPath(_heart)
-      ..drawPath(_heart, Paint()..color = MagicColors.pink);
+      ..clipPath(magicHeartPath)
+      ..drawPath(magicHeartPath, Paint()..color = MagicColors.pink);
     for (final (color, points) in _facets) {
       canvas.drawPath(Path()..addPolygon(points, true), Paint()..color = color);
     }
