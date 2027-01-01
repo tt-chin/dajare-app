@@ -1,0 +1,254 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../theme/magic_theme.dart';
+
+/// 立體愛心寶石。寶石本身是裝飾，[child]（例如分數）仍會提供給螢幕閱讀器。
+class HeartGem extends StatelessWidget {
+  const HeartGem({super.key, this.size = 200, this.child});
+
+  final double size;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.square(
+      dimension: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          const Positioned.fill(
+            child: _DecorationLayer(
+              child: CustomPaint(painter: _HeartGemPainter()),
+            ),
+          ),
+          ?child,
+        ],
+      ),
+    );
+  }
+}
+
+/// 緩慢閃爍的星星，放在 `Stack` 中填滿可用空間。
+///
+/// 減少動畫、app 不在前景或 [animate] 為 false 時停止，並顯示靜態星星。
+class MagicSparkles extends StatefulWidget {
+  const MagicSparkles({super.key, this.animate = true});
+
+  final bool animate;
+
+  @override
+  State<MagicSparkles> createState() => _MagicSparklesState();
+}
+
+class _MagicSparklesState extends State<MagicSparkles>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  late final AnimationController _controller;
+  bool _active = true;
+
+  @override
+  void initState() {
+    super.initState();
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _active = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    WidgetsBinding.instance.addObserver(this);
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 4),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _updateAnimation();
+  }
+
+  @override
+  void didUpdateWidget(MagicSparkles oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _updateAnimation();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _active = state == AppLifecycleState.resumed;
+    _updateAnimation();
+  }
+
+  void _updateAnimation() {
+    final shouldAnimate =
+        widget.animate && _active && !MediaQuery.disableAnimationsOf(context);
+    if (!shouldAnimate) {
+      _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _DecorationLayer(
+    child: CustomPaint(
+      painter: _SparklesPainter(_controller),
+      size: Size.infinite,
+    ),
+  );
+}
+
+/// 裝飾層共用設定：不擋觸控、不給螢幕閱讀器、隔離重繪。
+class _DecorationLayer extends StatelessWidget {
+  const _DecorationLayer({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: ExcludeSemantics(child: RepaintBoundary(child: child)),
+  );
+}
+
+class _HeartGemPainter extends CustomPainter {
+  const _HeartGemPainter();
+
+  static const _center = Offset(100, 93);
+
+  // 以 200×200 為基準的愛心外框。
+  static final _heart = Path()
+    ..moveTo(100, 176)
+    ..cubicTo(70, 150, 10, 112, 10, 62)
+    ..cubicTo(10, 28, 34, 10, 58, 10)
+    ..cubicTo(78, 10, 92, 20, 100, 36)
+    ..cubicTo(108, 20, 122, 10, 142, 10)
+    ..cubicTo(166, 10, 190, 28, 190, 62)
+    ..cubicTo(190, 112, 130, 150, 100, 176)
+    ..close();
+
+  // 寶石切面：顏色與多邊形頂點。
+  static const _facets = <(Color, List<Offset>)>[
+    (
+      Color(0xFFFF9DCB),
+      [
+        Offset(0, 0),
+        Offset(100, 0),
+        Offset(100, 36),
+        Offset(56, 58),
+        Offset(0, 70),
+      ],
+    ),
+    (
+      Color(0xFFFFC6E1),
+      [Offset(20, 0), Offset(80, 0), Offset(100, 36), Offset(56, 58)],
+    ),
+    (
+      Color(0xFFFF70B2),
+      [
+        Offset(100, 36),
+        Offset(140, 0),
+        Offset(200, 0),
+        Offset(200, 70),
+        Offset(144, 58),
+      ],
+    ),
+    (
+      Color(0xFFE52F88),
+      [
+        Offset(144, 58),
+        Offset(200, 60),
+        Offset(200, 120),
+        Offset(100, 180),
+        Offset(130, 120),
+      ],
+    ),
+    (Color(0xFFC91874), [Offset(70, 120), Offset(130, 120), Offset(100, 186)]),
+    (
+      Color(0xFFF5428F),
+      [
+        Offset(0, 66),
+        Offset(56, 58),
+        Offset(70, 120),
+        Offset(100, 186),
+        Offset(0, 120),
+      ],
+    ),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 200, size.height / 200);
+
+    // 往下疊出金色厚度，再畫正面的金框。
+    final edge = Paint()..color = MagicColors.gemEdge;
+    for (var depth = 12.0; depth > 0; depth -= 2) {
+      canvas.drawPath(_heart.shift(Offset(0, depth)), edge);
+    }
+    canvas.drawPath(_heart, Paint()..color = MagicColors.gemRim);
+
+    canvas
+      ..translate(_center.dx, _center.dy)
+      ..scale(.88)
+      ..translate(-_center.dx, -_center.dy)
+      ..clipPath(_heart)
+      ..drawPath(_heart, Paint()..color = MagicColors.pink);
+    for (final (color, points) in _facets) {
+      canvas.drawPath(Path()..addPolygon(points, true), Paint()..color = color);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_HeartGemPainter oldDelegate) => false;
+}
+
+class _SparklesPainter extends CustomPainter {
+  _SparklesPainter(this.progress) : super(repaint: progress);
+
+  final Animation<double> progress;
+
+  // 位置（畫面比例）、半徑、閃爍相位。固定值讓每次畫面一致。
+  static const _stars = <(double, double, double, double)>[
+    (.08, .12, 9, 0),
+    (.90, .08, 11, .35),
+    (.22, .30, 6, .6),
+    (.82, .34, 7, .15),
+    (.05, .55, 8, .8),
+    (.95, .60, 9, .5),
+    (.16, .80, 10, .25),
+    (.86, .86, 7, .7),
+    (.50, .05, 6, .45),
+  ];
+  static const _colors = [MagicColors.sun, Colors.white, MagicColors.aqua];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final (index, (x, y, radius, phase)) in _stars.indexed) {
+      // 每 4 秒明暗一次，最暗仍有 0.5，不會快速閃爍或完全消失。
+      final glow = .75 + .25 * math.sin(2 * math.pi * (progress.value + phase));
+      canvas.drawPath(
+        _starPath(Offset(x * size.width, y * size.height), radius * glow),
+        Paint()
+          ..color = _colors[index % _colors.length].withValues(alpha: glow),
+      );
+    }
+  }
+
+  static Path _starPath(Offset center, double radius) => Path()
+    ..addPolygon([
+      for (var i = 0; i < 10; i++)
+        center +
+            Offset.fromDirection(
+              -math.pi / 2 + i * math.pi / 5,
+              i.isEven ? radius : radius * .48,
+            ),
+    ], true);
+
+  @override
+  bool shouldRepaint(_SparklesPainter oldDelegate) =>
+      oldDelegate.progress != progress;
+}
