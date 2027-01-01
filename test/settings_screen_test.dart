@@ -8,7 +8,11 @@ import 'package:dajare_app/widgets/selected_character.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'home_test_setup.dart';
+
 void main() {
+  useHomeTestSetup();
+
   testWidgets('image choices save and immediately update shared presentation', (
     tester,
   ) async {
@@ -83,7 +87,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
-    await tester.tap(find.byTooltip('せってい'));
+    await tester.tap(find.text('せってい'));
     await tester.pumpAndSettle();
     expect(find.text('いっしょにあそぶキャラクター'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

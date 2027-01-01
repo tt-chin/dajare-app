@@ -30,18 +30,30 @@ void main() {
     expect(find.textContaining('ねこが寝込んだ'), findsNothing);
   });
 
-  testWidgets('opens the existing input screen with the topic word', (
+  testWidgets('returns the topic word to the screen that opened it', (
     tester,
   ) async {
+    String? word;
     await tester.pumpWidget(
-      const MaterialApp(home: DailyTopicScreen(topic: testTopic)),
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => word = await Navigator.of(context).push(
+              MaterialPageRoute<String>(
+                builder: (_) => const DailyTopicScreen(topic: testTopic),
+              ),
+            ),
+            child: const Text('ひらく'),
+          ),
+        ),
+      ),
     );
-
+    await tester.tap(find.text('ひらく'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('ダジャレを作る'));
     await tester.pumpAndSettle();
 
-    expect(find.text('ダジャレを入れてみよう！'), findsOneWidget);
-    expect(find.text('今日のお題：ねこ'), findsOneWidget);
-    expect(find.byKey(const Key('dajare_input')), findsOneWidget);
+    expect(find.byType(DailyTopicScreen), findsNothing);
+    expect(word, 'ねこ');
   });
 }

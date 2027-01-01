@@ -103,6 +103,16 @@ class _MagicSparklesState extends State<MagicSparkles>
   );
 }
 
+/// 變身鏡的粉色天空、彩虹與雲。底色是亮粉，一般文字要放在白底元件上。
+class MagicBackground extends StatelessWidget {
+  const MagicBackground({super.key});
+
+  @override
+  Widget build(BuildContext context) => const _DecorationLayer(
+    child: CustomPaint(painter: _BackgroundPainter(), size: Size.infinite),
+  );
+}
+
 /// 裝飾層共用設定：不擋觸控、不給螢幕閱讀器、隔離重繪。
 class _DecorationLayer extends StatelessWidget {
   const _DecorationLayer({required this.child});
@@ -213,15 +223,15 @@ class _SparklesPainter extends CustomPainter {
 
   // 位置（畫面比例）、半徑、閃爍相位。固定值讓每次畫面一致。
   static const _stars = <(double, double, double, double)>[
-    (.08, .12, 9, 0),
-    (.90, .08, 11, .35),
+    (.05, .22, 9, 0),
+    (.93, .25, 11, .35),
     (.22, .30, 6, .6),
     (.82, .34, 7, .15),
     (.05, .55, 8, .8),
     (.95, .60, 9, .5),
     (.16, .80, 10, .25),
     (.86, .86, 7, .7),
-    (.50, .05, 6, .45),
+    (.74, .20, 6, .45),
   ];
   static const _colors = [MagicColors.sun, Colors.white, MagicColors.aqua];
 
@@ -251,4 +261,60 @@ class _SparklesPainter extends CustomPainter {
   @override
   bool shouldRepaint(_SparklesPainter oldDelegate) =>
       oldDelegate.progress != progress;
+}
+
+class _BackgroundPainter extends CustomPainter {
+  const _BackgroundPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = Offset.zero & size;
+    canvas
+      ..clipRect(bounds)
+      ..drawRect(
+        bounds,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [MagicColors.skyTop, MagicColors.pink, Color(0xFFFFB3D9)],
+            stops: [0, .3, 1],
+          ).createShader(bounds),
+      );
+
+    final radius = size.width * .8;
+    final center = Offset(size.width / 2, size.height * .28 + radius);
+    const rainbow = [MagicColors.sun, MagicColors.aqua, MagicColors.softPink];
+    for (final (index, color) in rainbow.indexed) {
+      canvas.drawCircle(
+        center,
+        radius - 22 * index,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 22
+          ..color = color.withValues(alpha: .75),
+      );
+    }
+
+    final cloud = Paint()..color = MagicColors.milk;
+    for (final (x, y, r) in const [
+      (.05, .90, .26),
+      (.38, .96, .22),
+      (.68, .95, .24),
+      (1.0, .90, .25),
+    ]) {
+      canvas.drawCircle(
+        Offset(x * size.width, y * size.height),
+        r * size.width,
+        cloud,
+      );
+    }
+    canvas.drawRect(
+      Rect.fromLTRB(0, size.height * .93, size.width, size.height),
+      cloud,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BackgroundPainter oldDelegate) => false;
 }

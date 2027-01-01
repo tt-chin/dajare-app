@@ -7,14 +7,18 @@ import 'package:dajare_app/services/character_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'home_test_setup.dart';
+
 void main() {
+  useHomeTestSetup();
+
   testWidgets(
-    'every launch requires selection and enters Home before saving finishes',
+    'first launch requires selection and enters Home before saving finishes',
     (tester) async {
       final saved = Completer<void>();
       String? stored;
       final settings = CharacterSettings(
-        read: () async => 'character_b',
+        read: () async => stored,
         write: (value) async {
           stored = value;
           await saved.future;
@@ -23,7 +27,6 @@ void main() {
       await settings.load();
       await tester.pumpWidget(DajareApp(characterSettings: settings));
       expect(find.byType(HomeScreen), findsNothing);
-      expect(settings.selected.value, CharacterId.characterB);
       await tester.tap(find.byKey(const ValueKey(CharacterId.characterA)));
       await tester.pumpAndSettle();
       expect(find.byType(HomeScreen), findsOneWidget);
@@ -37,17 +40,31 @@ void main() {
       saved.complete();
       await tester.pump();
       await tester.pumpWidget(const SizedBox());
-      await tester.pumpWidget(DajareApp(characterSettings: settings));
-      expect(find.byType(HomeScreen), findsNothing);
-      expect(find.byType(SettingsScreen), findsOneWidget);
+
+      // 下次啟動已有保存的選擇，直接進入變身鏡。
+      final restarted = CharacterSettings(read: () async => stored);
+      await restarted.load();
+      await tester.pumpWidget(DajareApp(characterSettings: restarted));
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(find.byType(SettingsScreen), findsNothing);
     },
   );
 
-  testWidgets('tapping previous choice enters Home even if persistence fails', (
+  testWidgets('failed read shows character selection', (tester) async {
+    final settings = CharacterSettings(
+      read: () async => throw StateError('bad type'),
+    );
+    await settings.load();
+    await tester.pumpWidget(DajareApp(characterSettings: settings));
+    expect(find.byType(SettingsScreen), findsOneWidget);
+    expect(find.byType(HomeScreen), findsNothing);
+  });
+
+  testWidgets('selection enters Home even if persistence fails', (
     tester,
   ) async {
     final settings = CharacterSettings(
-      read: () async => 'character_b',
+      read: () async => null,
       write: (_) async => throw StateError('private error'),
     );
     await settings.load();

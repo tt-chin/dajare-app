@@ -6,7 +6,7 @@ import 'package:dajare_app/models/character_presentation.dart';
 import 'package:dajare_app/models/dajare_result.dart';
 import 'package:dajare_app/services/character_settings.dart';
 import 'package:dajare_app/widgets/character_performance.dart';
-import 'package:dajare_app/screens/dajare_input_screen.dart';
+import 'package:dajare_app/screens/home_screen.dart';
 
 const result = DajareResult(
   isDajare: true,
@@ -146,8 +146,7 @@ void main() {
       int calls = 0;
       await tester.pumpWidget(
         MaterialApp(
-          home: DajareInputScreen(
-            topicWord: 'パンダ',
+          home: HomeScreen(
             judgeDajare: (_) {
               calls++;
               return response.future;
@@ -180,7 +179,7 @@ void main() {
   ) async {
     final response = Completer<DajareResult>();
     await tester.pumpWidget(
-      MaterialApp(home: DajareInputScreen(judgeDajare: (_) => response.future)),
+      MaterialApp(home: HomeScreen(judgeDajare: (_) => response.future)),
     );
     await tester.enterText(find.byKey(const Key('dajare_input')), 'パンダがパンだ');
     await tester.tap(find.byKey(const Key('judge_button')));

@@ -58,6 +58,12 @@ void main() {
     }
   });
 
+  test('white title keeps 3:1 on the top of the sky', () {
+    for (final color in [MagicColors.skyTop, MagicColors.pink]) {
+      expect(_contrast(Colors.white, color), greaterThanOrEqualTo(3));
+    }
+  });
+
   testWidgets('primary button is at least 56dp, sinks and still taps', (
     tester,
   ) async {
