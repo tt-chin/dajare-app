@@ -22,15 +22,19 @@ abstract final class MagicColors {
 
   static const buttonTop = Color(0xFFFFF07F);
   static const buttonBottom = Color(0xFFFFCF24);
-  static const buttonEdge = Color(0xFFD58100);
   static const disabledFill = Color(0xFFEEDFE8);
   static const disabledText = Color(0xFF7A5069);
+
+  /// 粉餅按鈕與主要按鈕共用的玫瑰粉外框。
+  static const powderRimTop = Color(0xFFF7BDD6);
+  static const powderRimBottom = Color(0xFFE992B8);
+  static const powderEdge = Color(0xFFB4527D);
 
   static const gemEdge = Color(0xFFC97508);
   static const gemRim = Color(0xFFFFD23D);
 }
 
-/// 單行按鈕（56dp）剛好是膠囊形；文字換行變高時維持相同圓角。
+/// `OutlinedButton` 的圓角；主要按鈕的圓角在 `PrimaryActionButton`。
 const magicButtonRadius = BorderRadius.all(Radius.circular(28));
 
 ThemeData buildMagicTheme() {
