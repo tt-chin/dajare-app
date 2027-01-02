@@ -1,6 +1,6 @@
 # CONTENT_SAFETY_PLAN.md — Task 23 個資防護與內容安全計畫
 
-狀態：**設計方向已由 code owner 核准**（PR #30，2027-01-02）。後端已實作，等待審查；App、文案驗收與實機測試都還沒完成。進度見 `DEVELOPMENT_PLAN.md` 的「Task 23 進度」。依 `RELEASE_PREPARATION.md` 第 2 節的決策編寫，不是規格依據。
+狀態：**設計方向已由 code owner 核准**（PR #30，2027-01-02）。後端與 App 已實作，等待審查；文案驗收與實機測試都還沒完成。進度見 `DEVELOPMENT_PLAN.md` 的「Task 23 進度」。依 `RELEASE_PREPARATION.md` 第 2 節的決策編寫，不是規格依據。
 
 文件中的句子都是為測試編寫的，不是孩子的真實輸入；個資都是假的。
 

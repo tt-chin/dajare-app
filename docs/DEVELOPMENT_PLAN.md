@@ -121,7 +121,13 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 計畫見 `CONTENT_SAFETY_PLAN.md`。分成後端與 App 兩步；**Task 22 的比較完成後才能合併**。
 
 - **後端已實作，等待審查**（分支 `feat/task-23-content-safety`）：輸入與 AI 輸出的檢查在 `functions/src/safety.ts`，固定結果與文案在 `judging.ts`，流程在 `judge_service.ts`。Functions 測試 57 個通過（Node 22.24.0），沒有呼叫 AI，也沒有部署。
-- **App 尚未實作**：`NoticeScreen`、返回時清空輸入、光球文字固定為 `ダジャレ`，以及計畫第 5 節「不留下被擋下的內容」的逐項確認。
+- **App 已實作，等待審查**：`lib/screens/notice_screen.dart`；清空輸入在 `HomeScreen`；光球文字固定為 `ダジャレ`。三種提示共用同一個安靜版面，期間不播放音樂（`JudgingSound.playSilence`）。測試在 `test/notice_screen_test.dart`。`flutter analyze` 無問題，`flutter test` 245 個通過。
+- **「不留下被擋下的內容」的確認**（依原始碼與測試，尚未實機確認）：
+  - 輸入框與畫面：收到回應時清空，晚到的語音結果會忽略。重新開啟 app 也不會出現，因為 app 沒有保存輸入。
+  - 本機儲存：`shared_preferences` 只有角色與音效設定；被擋的內容不寫入 Firestore，所以也不會出現在離線快取。
+  - log：app 沒有寫 log；Functions 只記錄固定的診斷標籤。沒有使用 Analytics 或 Crashlytics。
+  - 語音：`speech_to_text` 會把最後一次的辨識文字留在記憶體，直到下次語音輸入或關閉 app；套件沒有提供清除方法。語音傳給 Apple 或 Google 的範圍由 Task 25 確認。
+  - 鍵盤：手機鍵盤是否學習輸入的字詞由系統決定，尚未確認。
 - **待 code owner 確認**：
   - 「名前は○○です」只擋沒有寫是誰的，或寫 `ぼくの` 等指自己的句子；`ねこの名前はタマです` 不擋。
   - AI 輸出含有個資或自傷內容時，依計畫使用 `redirect`，所以 app 會保留孩子的輸入，而輸入可能就是個資的來源。

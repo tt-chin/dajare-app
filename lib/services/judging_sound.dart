@@ -102,6 +102,12 @@ class JudgingSound {
     return _playMusic(judgingAsset);
   }
 
+  /// Keeps every kind of music off until [stop] is called with the same owner.
+  Future<void> playSilence(Object owner) {
+    _owner = owner;
+    return _playMusic(null);
+  }
+
   /// Ends the judging music, returns to the ordinary background music and plays
   /// the result effect once on top of it.
   Future<void> playResult(Object owner) {

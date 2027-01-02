@@ -7,21 +7,12 @@ import '../theme/magic_theme.dart';
 import 'character_performance.dart';
 import 'magic_effects.dart';
 
-/// 文字光球的數量上限；超過時只取前面的字。
-const maxTextOrbs = 10;
-
-/// 變成光球的字。略過空白，表情符號等組合字元算一個字。
-List<String> textOrbs(String text) => text.characters
-    .where((character) => character.trim().isNotEmpty)
-    .take(maxTextOrbs)
-    .toList();
+/// 環繞角色的光球文字。固定不變，不顯示孩子的輸入，避免重複呈現敏感內容。
+const _orbText = 'ダジャレ';
 
 /// 變身中：等待判定時的畫面。收到結果或錯誤後由呼叫端直接移除。
 class TransformationView extends StatelessWidget {
-  const TransformationView({super.key, required this.text});
-
-  /// 使用者送出的文字，會變成環繞角色的光球。
-  final String text;
+  const TransformationView({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +36,6 @@ class TransformationView extends StatelessWidget {
                         height: stageSize,
                         width: double.infinity,
                         child: _Stage(
-                          text: text,
                           showEffects: !reduceMotion,
                           characterHeight: stageSize * .74,
                         ),
@@ -80,13 +70,8 @@ class TransformationView extends StatelessWidget {
 
 /// 角色與前後兩層特效；繞到後方的緞帶與光球會被角色遮住。
 class _Stage extends StatefulWidget {
-  const _Stage({
-    required this.text,
-    required this.showEffects,
-    required this.characterHeight,
-  });
+  const _Stage({required this.showEffects, required this.characterHeight});
 
-  final String text;
   final bool showEffects;
   final double characterHeight;
 
@@ -99,7 +84,7 @@ class _StageState extends State<_Stage> {
   List<TextPainter>? _labels;
 
   List<TextPainter> _layoutLabels() => [
-    for (final character in textOrbs(widget.text))
+    for (final character in _orbText.characters)
       TextPainter(
         text: TextSpan(
           text: character,

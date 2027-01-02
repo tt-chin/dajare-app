@@ -1,7 +1,7 @@
 # FLUTTER_UI_SPEC.md — 規格凍結 v2
 ## 凍結的畫面
 `HomeScreen`（變身鏡）、`ResultScreen`、`DailyTopicScreen`、`CollectionScreen`。
-另有 `SettingsScreen`，用來選擇或更換角色與切換音效，不屬於主要流程。不得建立 Generate/Judge/Favorites 這類主要畫面。
+另有 `SettingsScreen`，用來選擇或更換角色與切換音效，不屬於主要流程；`NoticeScreen` 在判定回傳 `notice` 時取代 `ResultScreen`。不得建立 Generate/Judge/Favorites 這類主要畫面。
 
 「變身鏡」是規格用語，程式沿用 `HomeScreen`。v1 的 `DajareInputScreen` 併入後移除，並保留其輸入、語音、判定與錯誤處理功能。
 
@@ -14,6 +14,7 @@
 
 - 啟動時若沒有有效的已保存角色（包括讀取失敗），先顯示選角色畫面；否則直接進入 `HomeScreen`。
 - 今日のお題與図鑑的 `ダジャレを作る`、結果的 `もういっかい！` 都回到既有的 `HomeScreen`，不得疊加新的輸入畫面。
+- 判定結果有 `notice` 時（包含不認識的值），一律顯示 `NoticeScreen`，不得顯示分數。需要清空的輸入在收到回應時就清空，不等返回；之後才到的語音結果也要忽略。app 不複製後端的檢查規則。
 - app 端等待判定的上限為 35 秒。Functions 的逾時維持 30 秒，讓後端先回報錯誤。
 - 超過 35 秒時，停止等待、回到變身鏡、顯示 `UI_UX_SPEC.md` 的共用錯誤文案，並保留輸入文字。
 - 已逾時的請求若之後才回應，不論成功或失敗都必須忽略，不得改變畫面、狀態或音效，也不得影響下一次判定。
@@ -67,6 +68,6 @@ Flutter 負責反應的視覺呈現、素材、動畫、顏色、widget、導覽
 - 判定等待中使用已選角色的正式 PNG sequence：`assets/animations/character_a/judging/` 或 `character_b/judging/` ；A/B 皆為 frame_00～47；A/B 皆為 12 FPS / 4 秒連續循環，邊界不暫停。最後 125ms 與 frame_00 交叉淡化，降低首尾姿勢差異的突兀感。依真正的請求完成時間結束，不延遲 AI 回應；載入失敗退回原有 normal PNG。沿用 Flutter ImageCache 與 gaplessPlayback，進入等待畫面時為選中角色預載一次，不在每幀或每圈重新預載。
 - Result 使用既有 level → reaction 對應，約 700ms 的寶石飛入與輕微 scale/bounce 後顯示完整結果。系統要求減少動畫時直接顯示。
 - 一般設定畫面提供サウンド ON/OFF，沿用 shared_preferences 本地保存（`sound_enabled`，預設 OFF）。啟動時的角色選擇依「狀態/導覽」一節。
-- 沿用 audioplayers 與單一音效服務。一般畫面（含角色選擇、變身鏡、題目、圖鑑、設定）循環 background.mp3；判定等待時停止一般 BGM，改循環 judging.mp3；結果畫面停止判定 BGM，播放一次 result.m4a，並恢復一般 BGM；返回一般畫面時 BGM 繼續播放。切換歌曲由頭開始，不保留原播放位置。
+- 沿用 audioplayers 與單一音效服務。一般畫面（含角色選擇、變身鏡、題目、圖鑑、設定）循環 background.mp3；判定等待時停止一般 BGM，改循環 judging.mp3；結果畫面停止判定 BGM，播放一次 result.m4a，並恢復一般 BGM；提示畫面不播放任何音樂；返回一般畫面時 BGM 繼續播放。切換歌曲由頭開始，不保留原播放位置。
 - Sound OFF 或背景狀態會停止播放；回到前景時依目前畫面恢復需要的 BGM。結果 SE 疊加在一般 BGM 上，每次結果只播放一次，所有分數與反應共用同一個；不因畫面重建、重新開啟音效或返回前景而重播。離開結果、關閉音效或進入背景時停止。
 - 音源可省略，缺少或播放失敗不影響判定。檔名與加入方式見 `assets/audio/README.md`；不得使用授權不明音源。
