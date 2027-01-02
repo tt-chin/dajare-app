@@ -7,12 +7,16 @@ abstract class SoundOutput {
   Future<void> play(String asset, {required bool loop});
   Future<void> stop();
 
-  /// Plays once on top of the music; the music keeps playing.
+  /// Plays once on top of the music; the music keeps playing. Releases the
+  /// effect itself when loading fails or takes too long.
   Future<void> playEffect(String asset);
+
+  /// Takes effect at once, even while the effect is still loading.
   Future<void> stopEffect();
 }
 
 class AssetSoundOutput implements SoundOutput {
+  static const effectTimeout = Duration(seconds: 3);
   AudioPlayer? _player;
   AudioPlayer? _effect;
   @override
@@ -31,8 +35,17 @@ class AssetSoundOutput implements SoundOutput {
 
   @override
   Future<void> playEffect(String asset) async {
-    await stopEffect();
+    unawaited(stopEffect());
     final player = _effect = AudioPlayer();
+    try {
+      await _startEffect(player, asset).timeout(effectTimeout);
+    } catch (_) {
+      // Broken, too slow, or already stopped: only ever release this player.
+      if (identical(_effect, player)) await stopEffect();
+    }
+  }
+
+  Future<void> _startEffect(AudioPlayer player, String asset) async {
     if (defaultTargetPlatform == TargetPlatform.android) {
       // By default Android stops the music when a second player starts.
       await player.setAudioContext(
@@ -43,14 +56,18 @@ class AssetSoundOutput implements SoundOutput {
         ),
       );
     }
+    if (!identical(_effect, player)) return;
     await player.play(AssetSource(asset.substring('assets/'.length)));
   }
 
+  // Disposing also cancels a player that is still loading.
   @override
   Future<void> stopEffect() async {
     final player = _effect;
     _effect = null;
-    if (player != null) await player.dispose();
+    try {
+      await player?.dispose();
+    } catch (_) {}
   }
 }
 
@@ -65,7 +82,6 @@ class JudgingSound {
   final SoundOutput _output;
   final Future<bool> Function(String) _exists;
   Future<void> _pending = Future.value();
-  Future<void> _pendingEffect = Future.value();
   Object? _owner;
   Object? _effectOwner;
   Object? _backgroundOwner;
@@ -93,21 +109,14 @@ class JudgingSound {
     _effectOwner = owner;
     return Future.wait([
       _playMusic(_backgroundEnabled ? backgroundAsset : null),
-      _enqueueEffect(() async {
-        if (!identical(_effectOwner, owner) || !await _exists(resultAsset)) {
-          return;
-        }
-        if (identical(_effectOwner, owner)) {
-          await _output.playEffect(resultAsset);
-        }
-      }),
+      _playEffect(owner),
     ]);
   }
 
   Future<void> stopResult(Object owner) {
     if (!identical(_effectOwner, owner)) return Future.value();
     _effectOwner = null;
-    return _enqueueEffect(_output.stopEffect);
+    return _output.stopEffect();
   }
 
   // One application-level background request; judging takes priority.
@@ -158,17 +167,15 @@ class JudgingSound {
     return _pending;
   }
 
-  // Separate from the music, so an effect that loads slowly never delays it.
-  Future<void> _enqueueEffect(Future<void> Function() action) {
-    _pendingEffect = _pendingEffect.then((_) async {
-      try {
-        await action();
-      } catch (_) {
-        try {
-          await _output.stopEffect();
-        } catch (_) {}
-      }
-    });
-    return _pendingEffect;
+  // Not queued: a slow or stuck effect must not delay the music, its own stop
+  // or the next result.
+  Future<void> _playEffect(Object owner) async {
+    try {
+      final found = await _exists(
+        resultAsset,
+      ).timeout(AssetSoundOutput.effectTimeout);
+      if (!found || !identical(_effectOwner, owner)) return;
+      await _output.playEffect(resultAsset);
+    } catch (_) {}
   }
 }
