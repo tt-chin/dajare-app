@@ -3,7 +3,11 @@ import 'package:dajare_app/screens/result_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'home_test_setup.dart';
+
 void main() {
+  useHomeTestSetup();
+
   testWidgets('shows score, reaction, character, comment, and word pair', (
     tester,
   ) async {

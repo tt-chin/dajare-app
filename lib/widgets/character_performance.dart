@@ -15,7 +15,11 @@ class CharacterPerformance extends StatefulWidget {
     this.sound,
     this.settings,
     this.characterSettings,
+    this.judgingHeight = 180,
   });
+
+  /// 判定動畫的顯示高度；結果的角色不受影響。
+  final double judgingHeight;
   final CharacterReaction reaction;
   final Key imageKey;
   final VoidCallback? onFinished;
@@ -60,7 +64,12 @@ class _CharacterPerformanceState extends State<CharacterPerformance>
         widget.onFinished?.call();
       }
     });
-    _updateSound();
+    if (_judging) {
+      _updateJudgingSound();
+    } else if (_active && _settings.enabled.value) {
+      // Only here, so rebuilding, unmuting or resuming never replays it.
+      unawaited(_sound.playResult(_owner));
+    }
   }
 
   @override
@@ -100,40 +109,41 @@ class _CharacterPerformanceState extends State<CharacterPerformance>
         });
       }
     } else if (_judging) {
-      _controller.repeat();
+      if (_active) _controller.repeat();
     } else if (!_finished && !_controller.isAnimating) {
       _controller.forward();
     }
   }
 
-  void _updateSound() {
+  void _updateJudgingSound() {
     if (_active && _settings.enabled.value) {
-      unawaited(_sound.play(_owner, widget.reaction));
+      unawaited(_sound.playJudging(_owner));
     } else {
       unawaited(_sound.stop(_owner));
     }
   }
 
-  void _onSoundSettingChanged() {
-    if (_judging) {
-      _updateSound();
-    } else {
-      // Toggling ON on a result resumes ordinary BGM, not a stale result SE.
-      unawaited(_sound.stop(_owner));
-    }
-  }
+  void _onSoundSettingChanged() =>
+      _judging ? _updateJudgingSound() : unawaited(_sound.stopResult(_owner));
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _active = state == AppLifecycleState.resumed;
-    if (!_active || _judging) _updateSound();
+    if (_judging) {
+      _updateJudgingSound();
+    } else if (!_active) {
+      unawaited(_sound.stopResult(_owner));
+    }
+    if (_judging && !MediaQuery.disableAnimationsOf(context)) {
+      _active ? _controller.repeat() : _controller.stop();
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _settings.enabled.removeListener(_onSoundSettingChanged);
-    unawaited(_sound.stop(_owner));
+    unawaited(_judging ? _sound.stop(_owner) : _sound.stopResult(_owner));
     _controller.dispose();
     super.dispose();
   }
@@ -145,7 +155,7 @@ class _CharacterPerformanceState extends State<CharacterPerformance>
       animation: _controller,
       child: SelectedCharacter(
         reaction: widget.reaction,
-        height: _judging ? 180 : 234,
+        height: _judging ? widget.judgingHeight : 234,
         imageKey: widget.imageKey,
         settings: widget.characterSettings,
       ),
@@ -182,14 +192,14 @@ class _CharacterPerformanceState extends State<CharacterPerformance>
                     child: Image.asset(
                       CharacterPresentation.judgingFramePath(character, frame),
                       key: widget.imageKey,
-                      height: 180,
+                      height: widget.judgingHeight,
                       width: double.infinity,
                       fit: BoxFit.contain,
                       gaplessPlayback: true,
                       semanticLabel: 'ダジャレを考えているキャラクター',
                       errorBuilder: (_, error, stack) => SelectedCharacter(
                         reaction: CharacterReaction.normal,
-                        height: 180,
+                        height: widget.judgingHeight,
                         imageKey: const Key('judging_character_fallback'),
                         settings: widget.characterSettings,
                       ),
@@ -211,7 +221,7 @@ class _CharacterPerformanceState extends State<CharacterPerformance>
                               gaplessPlayback: true,
                               errorBuilder: (_, _, _) => SelectedCharacter(
                                 reaction: CharacterReaction.normal,
-                                height: 180,
+                                height: widget.judgingHeight,
                                 imageKey: const Key('judging_blend_fallback'),
                                 settings: widget.characterSettings,
                               ),
