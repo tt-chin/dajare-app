@@ -12,6 +12,7 @@ import {
   callProvider,
   comparisonSchema,
   comparisonSystemPrompt,
+  replaceAllOf,
   requestTimeoutMs,
   settingsFor,
 } from "./providers";
@@ -23,14 +24,22 @@ function callWith(provider: "claude" | "openai", body: unknown, status = 200) {
   return callProvider("ねこ", settings[provider], "key", api.request);
 }
 
-test("v2 is v1 plus the length limits", () => {
-  const added =
-    "- commentは120文字以内、word1とword2はそれぞれ40文字以内にしてください。\n";
-  assert.equal(
-    comparisonSystemPrompt.replace(added, "")
-      .replace("dajare-judge-v2", "dajare-judge-v1"),
-    judgeSystemPrompt);
-  assert.ok(comparisonSystemPrompt.includes(added));
+test("v2 changes only the word rule and the length limits of v1", () => {
+  const before = judgeSystemPrompt.split("\n");
+  const after = comparisonSystemPrompt.split("\n");
+  assert.deepEqual(before.filter((line) => !after.includes(line)), [
+    "- ダジャレでない場合や語の組を特定できない場合、word1とword2は空文字にできます。",
+    "Prompt ID: dajare-judge-v1",
+  ]);
+  assert.deepEqual(after.filter((line) => !before.includes(line)), [
+    "- isDajareがtrueの場合は、word1とword2の両方に、実際にかかっている語を必ず入れてください。",
+    "- かかっている語の組を特定できない場合は、isDajareをfalseにしてください。",
+    "- word1とword2を空文字にできるのは、isDajareがfalseの場合だけです。",
+    "- commentは120文字以内、word1とword2はそれぞれ40文字以内にしてください。",
+    "Prompt ID: dajare-judge-v2",
+  ]);
+  // A later change of v1 must not go unnoticed.
+  assert.throws(() => replaceAllOf("別の文", [["ない文", "x"]]));
   assert.ok(comparisonSystemPrompt.endsWith("Prompt ID: dajare-judge-v2"));
 });
 

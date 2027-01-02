@@ -9,7 +9,15 @@ export type Provider = "claude" | "openai";
 export type Stage = 1 | 2;
 export type Reasoning = "none" | "low";
 
-export interface ModelSettings {
+// Where a provider processes the text.
+export interface ProcessingSettings {
+  region: string;
+  endpoint: string;
+  // Added to every price, such as 10 for a region that costs 10% more.
+  surchargePercent: number;
+}
+
+export interface ModelSettings extends ProcessingSettings {
   provider: Provider;
   model: string;
   reasoning: Reasoning;
@@ -40,15 +48,43 @@ export const requestTimeoutMs = 30_000;
 export const anthropicVersion = "2026-10-21";
 export const comparisonPromptVersion = "dajare-judge-v2";
 
-const claudeEndpoint = "https://api.anthropic.com/v1/messages";
-const openAIEndpoint = "https://api.openai.com/v1/responses";
+// The default of each provider. Not approved yet: PR #23 first asks OpenAI
+// about Japan. Add another region only with its documented endpoint and fee.
+const globalProcessing: Record<Provider, ProcessingSettings> = {
+  claude: {
+    region: "global",
+    endpoint: "https://api.anthropic.com/v1/messages",
+    surchargePercent: 0,
+  },
+  openai: {
+    region: "global",
+    endpoint: "https://api.openai.com/v1/responses",
+    surchargePercent: 0,
+  },
+};
 
-// v1 plus the length limits that the backend already checks.
-export const comparisonSystemPrompt = judgeSystemPrompt.replace(
-  `Prompt ID: ${promptVersion}`,
-  "- commentは120文字以内、word1とword2はそれぞれ40文字以内にしてください。\n" +
-    `Prompt ID: ${comparisonPromptVersion}`,
-);
+// v1 with the limits that the backend already checks: the lengths, and both
+// words for every dajare. v1 lets the model leave the words empty.
+export const comparisonSystemPrompt = replaceAllOf(judgeSystemPrompt, [
+  [
+    "- ダジャレでない場合や語の組を特定できない場合、word1とword2は空文字にできます。",
+    "- isDajareがtrueの場合は、word1とword2の両方に、実際にかかっている語を必ず入れてください。\n" +
+    "- かかっている語の組を特定できない場合は、isDajareをfalseにしてください。\n" +
+    "- word1とword2を空文字にできるのは、isDajareがfalseの場合だけです。\n" +
+    "- commentは120文字以内、word1とword2はそれぞれ40文字以内にしてください。",
+  ],
+  [`Prompt ID: ${promptVersion}`, `Prompt ID: ${comparisonPromptVersion}`],
+]);
+
+// Stops when v1 no longer has the text, instead of silently keeping it.
+export function replaceAllOf(text: string, pairs: [string, string][]): string {
+  return pairs.reduce((result, [from, to]) => {
+    if (result.split(from).length !== 2) {
+      throw new Error(`v1 的 prompt 已變更，找不到：${from}`);
+    }
+    return result.replace(from, () => to);
+  }, text);
+}
 
 // No score range or length limits: Claude rejects or ignores them.
 // The backend parser still checks both.
@@ -65,10 +101,18 @@ export const comparisonSchema = {
   additionalProperties: false,
 };
 
-const models: Record<Stage, Record<Provider, string>> = {
-  1: {claude: "claude-haiku-5-5", openai: "gpt-6-luna"},
-  2: {claude: "claude-sonnet-5-6", openai: "gpt-6.1-terra"},
-};
+// The region is set per model, because not every model supports every region.
+const models: Record<Stage, Record<Provider,
+  ProcessingSettings & {model: string}>> = {
+    1: {
+      claude: {model: "claude-haiku-5-5", ...globalProcessing.claude},
+      openai: {model: "gpt-6-luna", ...globalProcessing.openai},
+    },
+    2: {
+      claude: {model: "claude-sonnet-5-6", ...globalProcessing.claude},
+      openai: {model: "gpt-6.1-terra", ...globalProcessing.openai},
+    },
+  };
 
 export function settingsFor(
   stage: Stage,
@@ -76,7 +120,7 @@ export function settingsFor(
 ): Record<Provider, ModelSettings> {
   const create = (provider: Provider): ModelSettings => ({
     provider,
-    model: models[stage][provider],
+    ...models[stage][provider],
     reasoning,
     maxOutputTokens: stage === 1 ? 1024 : 2048,
   });
@@ -140,7 +184,7 @@ export function callClaude(
   request: typeof fetch = fetch,
   timeoutMs = requestTimeoutMs,
 ): Promise<ProviderResponse> {
-  return send(claudeEndpoint, {
+  return send(settings.endpoint, {
     "x-api-key": apiKey,
     "anthropic-version": anthropicVersion,
   }, buildRequestBody(text, settings), readClaude, request, timeoutMs);
@@ -153,7 +197,7 @@ export function callOpenAI(
   request: typeof fetch = fetch,
   timeoutMs = requestTimeoutMs,
 ): Promise<ProviderResponse> {
-  return send(openAIEndpoint, {
+  return send(settings.endpoint, {
     "Authorization": `Bearer ${apiKey}`,
   }, buildRequestBody(text, settings), readOpenAI, request, timeoutMs);
 }

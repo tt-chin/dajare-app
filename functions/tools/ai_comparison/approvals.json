@@ -1,0 +1,15 @@
+{
+  "uiMerged": "2027-01-02",
+  "cases": {"confirmedOn": null, "sha256": null},
+  "providers": {
+    "claude": {"eligibility": null, "account": null, "terms": null},
+    "openai": {"eligibility": null, "account": null, "terms": null}
+  },
+  "models": {
+    "claude-haiku-5-5": {"confirmedOn": null, "sha256": null},
+    "gpt-6-luna": {"confirmedOn": null, "sha256": null},
+    "claude-sonnet-5-6": {"confirmedOn": null, "sha256": null},
+    "gpt-6.1-terra": {"confirmedOn": null, "sha256": null}
+  },
+  "acceptedOverReserved": []
+}

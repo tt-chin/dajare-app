@@ -11,6 +11,7 @@ import {
   actualCost,
   maxCost,
 } from "./budget";
+import {settingsFor} from "./providers";
 
 function ledgerPath(): string {
   return join(mkdtempSync(join(tmpdir(), "ai-comparison-")), "ledger.jsonl");
@@ -26,14 +27,20 @@ test("calculates costs from the price table", () => {
     cacheWriteTokens: 1_000_000, outputTokens: 1_000_000,
     reasoningTokens: 400_000,
   };
-  assertClose(actualCost("claude-haiku-5-5", usage), 0.735);
-  assertClose(actualCost("gpt-6-luna", usage), 0.735);
-  assertClose(actualCost("claude-sonnet-5-6", usage), 14.6);
-  assertClose(actualCost("gpt-6.1-terra", usage), 7.3);
+  const first = settingsFor(1, "none");
+  const second = settingsFor(2, "low");
+  assertClose(actualCost(first.claude, usage), 0.735);
+  assertClose(actualCost(first.openai, usage), 0.735);
+  assertClose(actualCost(second.claude, usage), 14.6);
+  assertClose(actualCost(second.openai, usage), 7.3);
   // 3 bytes + 2,000 extra tokens at the cache write price.
-  assertClose(maxCost("claude-haiku-5-5", "あ", 1024),
+  assertClose(maxCost(first.claude, "あ"),
     (2003 * 0.125 + 1024 * 0.5) / 1_000_000);
-  assert.throws(() => maxCost("unknown-model", "", 1));
+  assert.throws(() => maxCost({...first.claude, model: "unknown"}, ""));
+  // A regional fee raises both the reserved and the real cost.
+  const regional = {...first.openai, surchargePercent: 10};
+  assertClose(actualCost(regional, usage), 0.8085);
+  assertClose(maxCost(regional, "あ"), maxCost(first.openai, "あ") * 1.1);
 });
 
 test("replaces a reserved cost, and keeps it when usage is unknown", () => {
@@ -72,7 +79,11 @@ test("reports a cost above the reserved one and still saves it", () => {
   const ledger = new BudgetLedger(path, 0);
   assert.equal(ledger.settle(ledger.reserve(1, "a"), 1), true);
   assert.equal(ledger.settle(ledger.reserve(1, "b"), 2), false);
-  assertClose(new BudgetLedger(path, 1).totalCost, 3);
+  assert.deepEqual(ledger.overReserved, [2]);
+  // A restart still knows it.
+  const after = new BudgetLedger(path, 1);
+  assertClose(after.totalCost, 3);
+  assert.deepEqual(after.overReserved, [2]);
 });
 
 test("refuses a ledger with fewer requests than saved results", () => {

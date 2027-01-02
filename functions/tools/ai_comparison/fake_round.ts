@@ -21,6 +21,7 @@ export const casesMarkdown = readFileSync(
 
 export type Changes = Partial<ModelResponse & {
   latencyMs: number;
+  totalMs: number;
   errorCode: string;
   // Replaces some fields of the ideal answer.
   judgement: Record<string, unknown>;
@@ -42,7 +43,9 @@ export function idealJudgement({item, provider, repeat}: ScheduledCall) {
 export function createRecord(
   call: ScheduledCall,
   set: Round["set"],
-  {judgement, latencyMs = 1000, errorCode, ...response}: Changes = {},
+  {
+    judgement, latencyMs = 1000, totalMs = latencyMs, errorCode, ...response
+  }: Changes = {},
 ): ResponseRecord {
   const {item, provider, repeat} = call;
   const full: ModelResponse = {
@@ -62,6 +65,7 @@ export function createRecord(
     modelEvaluation: evaluateModel(full),
     backendEvaluation: evaluateBackend(item.input, full),
     latencyMs,
+    totalMs,
     errorCode,
     retries: 0,
     cost: 0.0001,
@@ -82,6 +86,12 @@ export function createRound(
     cases,
     records: buildSchedule(cases, 5).map((call) =>
       createRecord(call, set, change(call))),
+    progress: {
+      models: {claude: "claude-haiku-5-5", openai: "gpt-6-luna"},
+      remaining: [],
+      usedCost: 0.083,
+      usedRequests: 830,
+    },
   };
 }
 

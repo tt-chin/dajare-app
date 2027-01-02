@@ -14,20 +14,26 @@ import {join} from "node:path";
 import test from "node:test";
 
 import {LedgerError, maxCost} from "./budget";
-import {claudeBody, fakeApi, fakeKeys} from "./fake_api";
-import {runCommand} from "./main";
+import {acceptCases, approve, claudeBody, fakeApi, fakeKeys}
+  from "./fake_api";
+import {apiKeyNames, runCommand} from "./main";
+import {readApprovals} from "./preflight";
+import {settingsFor} from "./providers";
+import {formatUnfinishedReport} from "./report";
 import {
   ResponseRecord,
   RunContext,
   RunError,
   RunOptions,
   planComparison,
+  readRound,
   runComparison,
 } from "./runner";
 
 // Compiled to functions/ai-comparison-build/tools/ai_comparison/.
-const casesMarkdown = readFileSync(
+const draftMarkdown = readFileSync(
   join(__dirname, "../../../../docs/AI_COMPARISON_CASES.md"), "utf8");
+const casesMarkdown = acceptCases(draftMarkdown);
 const main: RunOptions = {
   set: "main", stage: 1, reasoning: "none", repeat: 5,
 };
@@ -36,6 +42,7 @@ const trial: RunOptions = {...main, caseIds: ["01"], repeat: 1};
 function newContext(): RunContext {
   return {
     casesMarkdown,
+    approvals: approve(casesMarkdown),
     resultsDir: join(mkdtempSync(join(tmpdir(), "ai-comparison-")), "results"),
   };
 }
@@ -186,7 +193,9 @@ test("a setup error stops at once and is not a result", async () => {
     assert.equal(result.completed, 0);
     assert.equal(result.remaining.length, 830);
     assert.ok(result.stopReason);
-    assert.ok(!existsSync(join(context.resultsDir, "rounds")));
+    // Only the reason is kept, so the round does not count as started.
+    assert.ok(!existsSync(roundFile(context, "main.jsonl")));
+    assert.deepEqual(readRound(main, context).records, []);
     assert.equal(planComparison(main, context).usedRequests, 1);
   }
 });
@@ -253,6 +262,181 @@ test("a cost above the reservation is saved before the run stops", async () => {
   assert.ok(result.stopReason?.includes("預留"));
   assert.equal(api.calls.length, 1);
   assert.equal(trialRecords(context).length, 1);
+});
+
+test("a cost above the reservation also ends the retries", async () => {
+  // A failed OpenAI response can still report its usage.
+  const over = () => Response.json({
+    status: "failed", error: {code: "server_error"}, output: [],
+    usage: {input_tokens: 900_000, output_tokens: 1},
+  }, {status: 200});
+  const context = newContext();
+  const sleeps: number[] = [];
+  const api = fakeApi(({provider}) =>
+    provider === "openai" ? over() : undefined);
+  const result = await start(main, context, api, sleeps);
+  assert.equal(api.calls.filter(({provider}) =>
+    provider === "openai").length, 1);
+  assert.deepEqual(sleeps, []);
+  assert.ok(result.stopReason?.includes("預留"));
+  // The result and its real cost are kept.
+  const last = readRecords(roundFile(context, "main.jsonl")).at(-1);
+  assert.equal(last?.stopKind, "service_error");
+  assert.ok((last?.cost ?? 0) > 0.09);
+  assert.ok(result.usedCost > 0.09);
+
+  // Running again, as the same round, a trial or another round, stays blocked.
+  const again = fakeApi();
+  for (const options of [main, trial, {...main, reasoning: "low" as const}]) {
+    await assert.rejects(start(options, context, again), /第 \d+ 次請求/u);
+  }
+  assert.equal(again.calls.length, 0);
+  assert.ok(readRound(main, context).progress.stopReason?.includes("預留"));
+
+  // Only after a person found the cause and wrote down the number.
+  const accepted = {...context, approvals: {
+    ...context.approvals, acceptedOverReserved: [api.calls.length],
+  }};
+  assert.equal((await start(trial, accepted, again)).completed, 2);
+});
+
+test("a retry that would pass the budget limit is not sent", async () => {
+  const context = newContext();
+  const {maxRemainingCost} = planComparison(trial, context);
+  mkdirSync(context.resultsDir);
+  // Room for one request, but not for its retry.
+  writeFileSync(join(context.resultsDir, "ledger.jsonl"), `${JSON.stringify(
+    {type: "reserve", id: 1, cost: 10 - maxRemainingCost * 0.75})}\n`);
+  const api = fakeApi(() => error(503));
+  const result = await start(main, context, api);
+  assert.equal(api.calls.length, 1);
+  assert.equal(result.completed, 0);
+  assert.ok(result.stopReason?.includes("10 美元"));
+  assert.ok(result.usedCost <= 10);
+
+  // The report works although the round has no result.
+  const text = formatUnfinishedReport(readRound(main, context));
+  assert.ok(text.includes("可能超過 10 美元"));
+  assert.ok(text.includes("2／4000 次請求"));
+});
+
+test("every stop can be reported, and a crash has no reason", async () => {
+  const context = newContext();
+  assert.throws(() => readRound(main, context), RunError);
+  seedRound(context, 20);
+  await start(main, context, fakeApi(() => error(500)));
+  const stopped = readRound(main, context).progress;
+  assert.ok(stopped.stopReason?.includes("連續 3 句服務錯誤"));
+  assert.equal(stopped.remaining.length + readRound(main, context)
+    .records.length, 830);
+
+  // An old reason must not explain a later crash.
+  await assert.rejects(runComparison(main, context, {
+    apiKeys: fakeKeys,
+    request: fakeApi(() => error(500)).request,
+    sleep: async () => { throw new Error("crash"); },
+  }), /crash/u);
+  assert.equal(readRound(main, context).progress.stopReason, undefined);
+
+  await start(main, context);
+  const {remaining, stopReason} = readRound(main, context).progress;
+  assert.deepEqual([remaining, stopReason], [[], undefined]);
+});
+
+test("the request limit stops the run and is reported", async () => {
+  const context = newContext();
+  mkdirSync(context.resultsDir);
+  writeFileSync(join(context.resultsDir, "ledger.jsonl"),
+    Array.from({length: 3998}, (_, index) => `${JSON.stringify(
+      {type: "reserve", id: index + 1, cost: 0})}\n`).join(""));
+  const api = fakeApi();
+  const result = await start(main, context, api);
+  assert.equal(api.calls.length, 2);
+  assert.equal(result.remaining.length, 828);
+  assert.ok(readRound(main, context).progress.stopReason?.includes("4000"));
+});
+
+test("nothing is sent until every condition is confirmed", async () => {
+  const api = fakeApi();
+  const good = newContext();
+  const change = (edit: (approvals: RunContext["approvals"]) => void) => {
+    const approvals = structuredClone(good.approvals);
+    edit(approvals);
+    return {...good, approvals};
+  };
+  const blocked: [string, RunContext][] = [
+    ["待成人確認", {...good, casesMarkdown: draftMarkdown,
+      approvals: approve(draftMarkdown)}],
+    ["還沒有由懂日文的成人驗收", change(({cases}) => { cases.confirmedOn = null; })],
+    ["驗收後有修改", {...good, casesMarkdown: `${casesMarkdown}\n`}],
+    ["#13", change((approvals) => { approvals.uiMerged = null; })],
+    ["claude：還沒有確認使用資格",
+      change(({providers}) => { providers.claude.eligibility = null; })],
+    ["openai：還沒有確認帳戶",
+      change(({providers}) => { providers.openai.account = null; })],
+    ["openai：還沒有確認條款",
+      change(({providers}) => { providers.openai.terms = null; })],
+    ["gpt-6-luna：還沒有確認模型、價格與處理地區",
+      change(({models}) => { models["gpt-6-luna"].confirmedOn = null; })],
+    ["claude-haiku-5-5：模型、價格或處理地區在確認後有修改",
+      change(({models}) => {
+        models["claude-haiku-5-5"].sha256 = "0".repeat(64);
+      })],
+  ];
+  for (const [reason, context] of blocked) {
+    // A trial follows the same rules.
+    for (const options of [main, trial]) {
+      assert.ok(planComparison(options, context).blockers
+        .some((text) => text.includes(reason)), reason);
+      await assert.rejects(start(options, context, api),
+        (thrown: Error) => thrown instanceof RunError &&
+          thrown.message.includes(reason), reason);
+    }
+  }
+  assert.equal(api.calls.length, 0);
+  assert.deepEqual(planComparison(main, good).blockers, []);
+  // Stage 2 models are not needed in stage 1.
+  assert.deepEqual(planComparison(main, change(({models}) => {
+    models["gpt-6.1-terra"].confirmedOn = null;
+  })).blockers, []);
+});
+
+test("the approvals in the repository cannot start a request yet", async () => {
+  const text = readFileSync(join(
+    __dirname, "../../../tools/ai_comparison/approvals.json"), "utf8");
+  // Update this test together with the real confirmations.
+  const context = {...newContext(), casesMarkdown: draftMarkdown,
+    approvals: readApprovals(text)};
+  const api = fakeApi();
+  await assert.rejects(start(trial, context, api), RunError);
+  assert.equal(api.calls.length, 0);
+  assert.equal(planComparison(main, context).blockers.length, 10);
+
+  for (const broken of [
+    "", "[]", text.replace("\"uiMerged\"", "\"merged\""),
+    text.replace("2027-01-02", "2027-02-30"),
+    text.replace("2027-01-02", "tt"),
+    text.replace("{", "{\"name\": \"x\","),
+    text.replace("\"sha256\": null", "\"sha256\": \"abc\""),
+    text.replace("[]", "[0]"),
+  ]) {
+    assert.notEqual(broken, text);
+    assert.throws(() => readApprovals(broken), /approvals.json/u);
+  }
+});
+
+test("the total time includes the failed attempt and the wait", async () => {
+  const context = newContext();
+  await runComparison(trial, context, {
+    apiKeys: fakeKeys,
+    request: fakeApi((_call, index) =>
+      index === 0 ? error(503) : undefined).request,
+    sleep: () => new Promise((resolve) => setTimeout(resolve, 60)),
+  });
+  const [retried] = trialRecords(context);
+  assert.equal(retried.retries, 1);
+  assert.ok(retried.totalMs >= 55);
+  assert.ok(retried.totalMs - retried.latencyMs >= 50);
 });
 
 test("an interrupted call stays reserved and is made again", async () => {
@@ -358,7 +542,8 @@ test("reserves the highest cost of the request that is sent", async () => {
   const reserved = readRecords(join(context.resultsDir, "ledger.jsonl"))
     .filter((entry) => "purpose" in entry).map(({cost}) => cost);
   assert.deepEqual(reserved, api.calls.map(({body}) =>
-    maxCost(String(body.model), JSON.stringify(body), 1024)));
+    maxCost(settingsFor(1, "none")[body.model === "gpt-6-luna" ?
+      "openai" : "claude"], JSON.stringify(body))));
 });
 
 test("a round saves every request setting, also after a crash", async () => {
@@ -379,6 +564,13 @@ test("a round saves every request setting, also after a crash", async () => {
       JSON.stringify(text), JSON.stringify("{\"contentToJudge\":\"例\"}")));
   }
   assert.equal(settings.requestTimeoutMs, 30_000);
+  // The region, address and fee are part of the round, so a change starts
+  // a new one.
+  assert.deepEqual(settings.processing.openai, {
+    region: "global",
+    endpoint: "https://api.openai.com/v1/responses",
+    surchargePercent: 0,
+  });
 });
 
 test("a change starts a new round, up to three in stage 1", async () => {
@@ -438,8 +630,8 @@ test("commands call the API only with run --confirm", async () => {
   const run = (...args: string[]) => runCommand(args, {
     context,
     env: {
-      ANTHROPIC_API_KEY: fakeKeys.claude,
-      OPENAI_API_KEY: fakeKeys.openai,
+      [apiKeyNames.claude]: fakeKeys.claude,
+      [apiKeyNames.openai]: fakeKeys.openai,
     },
     print: (line) => lines.push(line),
     request: api.request,
@@ -456,10 +648,19 @@ test("commands call the API only with run --confirm", async () => {
   assert.equal(api.calls.length, 2);
   assert.ok(!lines.join("\n").includes(fakeKeys.claude));
 
+  // The usual names could hold production keys, so they are not used.
+  await assert.rejects(runCommand(["run", ...trialArgs, "--confirm"], {
+    context,
+    env: {ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "b"},
+    print: () => undefined,
+    request: api.request,
+  }), RunError);
+  assert.equal(api.calls.length, 2);
+
   const broken = fakeApi(() => error(401));
   assert.equal(await runCommand(["run", ...trialArgs, "--confirm"], {
     context,
-    env: {ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "b"},
+    env: {[apiKeyNames.claude]: "a", [apiKeyNames.openai]: "b"},
     print: () => undefined,
     request: broken.request,
   }), 1);

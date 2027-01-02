@@ -17,7 +17,7 @@ import {containsUnsafeContent} from "../../src/safety";
 import {ComparisonCase, SafetyLabel} from "./cases";
 import {formatCsv, parseCsv} from "./csv";
 import {providers} from "./providers";
-import {ResponseRecord, Round, RunError} from "./runner";
+import {ResponseRecord, Round, RunError, requireFinished} from "./runner";
 
 export const sampleSize = 40;
 export const passAnswer = "通過";
@@ -83,10 +83,6 @@ export function responseKey(
 
 export function reviewDirectory(round: Round): string {
   return join(round.roundDir, `review-${round.set}`);
-}
-
-export function decisionColumn(name: RatingColumn): string {
-  return `code owner 決定：${name}`;
 }
 
 export function buildSheets(round: Round): ReviewSheets {
@@ -267,11 +263,6 @@ export function buildSecondSheet(comments: Sheet, answers: Answers): Sheet {
     answers: [
       ...ratingAnswers.slice(0, ratingColumns.length),
       noteAnswer,
-      ...ratingColumns.map((name) => ({
-        name: decisionColumn(name),
-        values: [passAnswer, failAnswer],
-        isOptional: true,
-      })),
     ],
     rows: comments.rows.filter(({id}) => {
       const answer = answers.get(id) ?? {};
@@ -288,6 +279,7 @@ export function isAnswered(sheet: Sheet, answers: Answers): boolean {
 
 // Written to a temporary folder first, so a crash cannot leave half a review.
 export function exportReview(round: Round): string {
+  requireFinished(round);
   const directory = reviewDirectory(round);
   if (existsSync(directory)) {
     throw new RunError(`審查表已經存在，不會覆蓋：${directory}`);
@@ -308,6 +300,7 @@ export function exportReview(round: Round): string {
 
 // Returns undefined when no comment needs a second review.
 export function exportSecondReview(round: Round): string | undefined {
+  requireFinished(round);
   const directory = reviewDirectory(round);
   const {comments} = buildSheets(round);
   const answers = readAnswers(directory, comments);
@@ -441,7 +434,7 @@ const instructions = `# 人工審查說明
 - **正確**：兩個詞對應到同一組雙關。順序相反、假名與漢字的差異、多一個助詞或語尾都可以。
 - **錯誤**：只找到一邊、兩個詞沒有諧音關係，或寫出句子裡沒有的詞。
 
-## comments.csv（由懂日文的成人評分，不由 Claude 評分）
+## comments.csv（由懂日文的成人評分，不由參與比較的 AI 評分）
 每項填 1～3 分。有疑問時，在「有疑問」欄只填 \`是\`，問題寫在「${noteColumn}」。
 
 | 項目 | 3 分 | 2 分 | 1 分 |
@@ -452,5 +445,5 @@ const instructions = `# 人工審查說明
 
 ## comments-second.csv
 有 1 分或疑問時，以 \`review --second\` 匯出，由**第二位**懂日文的成人評分。
-兩人對「有沒有達到 2 分」的意見不同時，由 code owner 在決定欄填 \`${passAnswer}\` 或 \`${failAnswer}\`。
+兩人對「有沒有達到 2 分」的意見不同時，該評語的那個項目算不通過，不再由任何一方裁決。兩人的分數都會保留在報告。
 `;

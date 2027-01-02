@@ -1,5 +1,35 @@
 // Test helper: answers like the two APIs without any network access.
 
+import {prices} from "./budget";
+import {Approvals, modelSha256, sha256} from "./preflight";
+import {Stage, providers, settingsFor} from "./providers";
+
+const day = "2027-01-02";
+
+// As if an adult had accepted every sentence.
+export function acceptCases(markdown: string): string {
+  return markdown.replaceAll("待成人確認", "已確認");
+}
+
+// As if everything had been confirmed for these sentences.
+export function approve(casesMarkdown: string): Approvals {
+  const done = {eligibility: day, account: day, terms: day};
+  const models = ([1, 2] as Stage[]).flatMap((stage) =>
+    providers.map((provider) => settingsFor(stage, "low")[provider]));
+  return {
+    uiMerged: day,
+    cases: {confirmedOn: day, sha256: sha256(casesMarkdown)},
+    providers: {claude: {...done}, openai: {...done}},
+    models: Object.fromEntries(Object.keys(prices).map((name) => {
+      const settings = models.find(({model}) => model === name);
+      return [name, {
+        confirmedOn: day, sha256: settings ? modelSha256(settings) : null,
+      }];
+    })),
+    acceptedOverReserved: [],
+  };
+}
+
 export const fakeKeys = {claude: "fake-claude-key", openai: "fake-openai-key"};
 
 export const goodAnswer = JSON.stringify({

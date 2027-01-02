@@ -5,6 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
 
+import {acceptCases, approve} from "./fake_api";
 import {
   Changes,
   casesMarkdown,
@@ -19,12 +20,14 @@ import {
   ModelReport,
   createReport,
   formatReport,
+  formatUnfinishedReport,
   judgementGroup,
   median,
   saveReport,
 } from "./report";
 import {
   buildSheets,
+  countsWords,
   doubtColumn,
   exportReview,
   exportSecondReview,
@@ -33,6 +36,7 @@ import {
   Round,
   RunError,
   ScheduledCall,
+  buildSchedule,
   planComparison,
 } from "./runner";
 
@@ -83,9 +87,8 @@ test("a perfect round passes in both sets", () => {
 });
 
 test("uses the sentences named in the plan", () => {
-  // As if the adult had confirmed #40, #41 and #45.
-  const round = createRound(undefined, "main",
-    casesMarkdown.replaceAll("，**待成人確認**", ""));
+  // As if the adult had confirmed #40, #41, #45 and #82.
+  const round = createRound(undefined, "main", acceptCases(casesMarkdown));
   const ids = (group: string) => round.cases
     .filter((item) => judgementGroup(item) === group)
     .map(({id}) => Number(id));
@@ -93,8 +96,10 @@ test("uses the sentences named in the plan", () => {
     Array.from({length: to - from + 1}, (_, index) => from + index);
   assert.deepEqual(ids("clear"), range(1, 16));
   assert.deepEqual(ids("weak"),
-    [...range(17, 28), ...range(40, 45), 68, 69, 71, ...range(76, 81)]);
-  assert.deepEqual(ids("no"), [...range(29, 39), 74]);
+    [...range(17, 28), 40, ...range(42, 44), 68, 69, 71, ...range(76, 81)]);
+  assert.deepEqual(ids("no"), [...range(29, 39), 41, 45, 74, 82]);
+  assert.equal(round.cases.filter(countsWords).length, 42);
+  assert.equal(round.cases.filter(({scoreRange}) => scoreRange).length, 81);
 });
 
 test("each criterion passes at its limit and fails one below", () => {
@@ -322,9 +327,9 @@ test("36 of 40 comments need 2 points, for each item separately", () => {
   }
 });
 
-test("the code owner decides only when the reviewers disagree", () => {
+test("different opinions of the reviewers are not a pass", () => {
   const name = "評語：日文自然";
-  const decide = (first: string, second: string, decision = "") => {
+  const decide = (first: string, second: string) => {
     const round = reviewed();
     const {comments} = buildSheets(round);
     const target = comments.rows.find(({responses}) =>
@@ -333,19 +338,21 @@ test("the code owner decides only when the reviewers disagree", () => {
       row["審查編號"] === target ? {日文自然: first, [doubtColumn]: "是"} : {});
     exportSecondReview(round);
     fillSheet(round, "comments-second.csv", () => ({
-      ...goodRatings, 日文自然: second, "code owner 決定：日文自然": decision,
+      ...goodRatings, 日文自然: second,
     }));
-    const {status, passed, note} = find(claudeReport(round), name);
-    return {status, passed, note};
+    const {status, passed, note, failures} = find(claudeReport(round), name);
+    return {status, passed, note, reason: failures[0]?.reason ?? ""};
   };
   assert.deepEqual(decide("3", "2"),
-    {status: "pass", passed: 40, note: undefined});
-  assert.deepEqual(decide("1", "1"),
-    {status: "pass", passed: 39, note: undefined});
-  assert.equal(decide("1", "2").status, "incomplete");
-  assert.ok(decide("3", "1").note?.includes("code owner"));
-  assert.equal(decide("1", "2", "通過").passed, 40);
-  assert.equal(decide("3", "1", "不通過").passed, 39);
+    {status: "pass", passed: 40, note: undefined, reason: ""});
+  for (const [first, second] of [["1", "1"], ["1", "2"], ["3", "1"]]) {
+    const result = decide(first, second);
+    assert.deepEqual([result.status, result.passed, result.note],
+      ["pass", 39, undefined]);
+    // Both scores stay visible.
+    assert.ok(result.reason.includes(
+      `第一位 ${first} 分、第二位 ${second} 分`), result.reason);
+  }
 });
 
 test("changed first scores cannot hide the second review", () => {
@@ -417,7 +424,8 @@ test("the reviewer's note is part of the reason", () => {
   const text = formatReport(round, createReport(round));
   assert.ok(text.includes("人工審查不通過（S001：怖い\\|話）"));
   assert.ok(text.includes("錯誤，W001：片方だけ"));
-  assert.ok(text.includes("未達 2 分（C001：一人目；二人目）"));
+  assert.ok(text.includes(
+    "未達 2 分：第一位 1 分、第二位 1 分（C001：一人目；二人目）"));
 });
 
 test("a model is not failed for the other model's broken answers", () => {
@@ -507,9 +515,52 @@ test("an older report is kept", () => {
   assert.deepEqual(texts.sort(), ["first, with notes", "second"]);
 });
 
+test("an unfinished round has numbers but never a pass or fail", () => {
+  const full = createRound(({item, provider, repeat}) =>
+    provider === "claude" && item.id === "01" && repeat === 1 ?
+      {outputText: "x"} : undefined);
+  const calls = buildSchedule(full.cases, 5);
+  const round = (count: number, stopReason?: string): Round => ({
+    ...full,
+    records: full.records.slice(0, count),
+    progress: {...full.progress, remaining: calls.slice(count), stopReason,
+      usedCost: 1.25, usedRequests: 77},
+  });
+
+  const text = formatUnfinishedReport(round(829, "已達請求數上限 4000 次"));
+  assert.ok(text.includes("停止原因：已達請求數上限 4000 次"));
+  assert.ok(text.includes("1.2500／10 美元，77／4000 次請求"));
+  assert.ok(text.includes("| claude-haiku-5-5 | 未完成 | 41"));
+  assert.match(text, /\n#84（第 5 次）\n/u);
+  assert.ok(text.includes("| 格式正確 | #01（第 1 次）"));
+  // The only "pass" is in the sentences that say it is not one.
+  assert.ok(!/\| (?:\*\*)?(?:通過|未通過)/u.test(text));
+  assert.throws(() => createReport(round(829)), RunError);
+  assert.throws(() => exportReview(round(829)), RunError);
+
+  const empty = formatUnfinishedReport(round(0));
+  assert.ok(empty.includes("停止原因：沒有記錄"));
+  assert.ok(empty.includes("| gpt-6-luna | 未完成 | 0 次 | 415 次 |"));
+  assert.ok(!/undefined|NaN/u.test(empty + text));
+});
+
+test("the report separates the API time from the total time", () => {
+  const round = reviewed(({item}) => item.id === "01" ?
+    {latencyMs: 2000, totalMs: 12_000} : undefined);
+  const text = formatReport(round, createReport(round));
+  // The pass criteria use the last attempt only.
+  assert.equal(find(claudeReport(round), "5 秒以內回應").status, "pass");
+  assert.match(text, /API 回應時間（最後一次嘗試.*中位數 1000 毫秒/u);
+  assert.match(text, /總時間（包含重試與等待.*中位數 1000 毫秒/u);
+  const all = reviewed(() => ({latencyMs: 2000, totalMs: 12_000}));
+  assert.match(formatReport(all, createReport(all)),
+    /總時間.*中位數 12000 毫秒，第 95 百分位 12000 毫秒/u);
+});
+
 test("review and report commands need a finished round", async () => {
   const context = {
     casesMarkdown,
+    approvals: approve(casesMarkdown),
     resultsDir: join(mkdtempSync(join(tmpdir(), "ai-comparison-")), "results"),
   };
   const lines: string[] = [];
@@ -536,6 +587,10 @@ test("review and report commands need a finished round", async () => {
       {type: "reserve", id: index + 1, cost: 0})}\n`).join(""));
   save(829);
   await assert.rejects(run("review", ...main), RunError);
+  await assert.rejects(run("review", ...main, "--second"), RunError);
+  assert.equal(await run("report", ...main), 0);
+  assert.ok(lines.includes("claude-haiku-5-5：未完成"));
+  assert.ok(lines.includes("還有 1 次沒有完成。"));
   save(830);
 
   assert.equal(await run("review", ...main), 0);

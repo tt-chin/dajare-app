@@ -1,10 +1,10 @@
 // Runs the comparison one request at a time and saves every response, so a
 // stopped run can continue without repeating finished work.
 
-import {createHash} from "node:crypto";
 import {
   existsSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -21,8 +21,10 @@ import {
   evaluateModel,
 } from "./evaluate";
 import {appendJsonLine, readJsonLines} from "./json_lines";
+import {Approvals, findBlockers, sha256} from "./preflight";
 import {
   ModelSettings,
+  ProcessingSettings,
   Provider,
   ProviderResponse,
   Reasoning,
@@ -54,6 +56,7 @@ export interface RunOptions {
 
 export interface RunContext {
   casesMarkdown: string;
+  approvals: Approvals;
   resultsDir: string;
 }
 
@@ -84,6 +87,8 @@ export interface ResponseRecord {
   backendEvaluation: BackendEvaluation;
   // Time of the last attempt only.
   latencyMs: number;
+  // All attempts and the wait between them.
+  totalMs: number;
   errorCode?: string;
   httpStatus?: number;
   retries: number;
@@ -103,6 +108,8 @@ export interface RunPlan {
   maxRemainingCost: number;
   usedCost: number;
   usedRequests: number;
+  // What must be confirmed or fixed before any request.
+  blockers: string[];
 }
 
 export interface RunResult {
@@ -153,11 +160,21 @@ function roundSettings(options: RunOptions, casesMarkdown: string) {
       openai: sampleRequest("openai"),
     },
     anthropicVersion,
+    processing: {
+      claude: processingOf(settings.claude),
+      openai: processingOf(settings.openai),
+    },
     requestTimeoutMs,
     maxAttempts,
     retryDelayMs,
     casesSha256: sha256(casesMarkdown),
   };
+}
+
+function processingOf(
+  {region, endpoint, surchargePercent}: ModelSettings,
+): ProcessingSettings {
+  return {region, endpoint, surchargePercent};
 }
 
 export function roundFingerprint(
@@ -182,18 +199,43 @@ export interface Round {
   roundDir: string;
   cases: ComparisonCase[];
   records: ResponseRecord[];
+  progress: RoundProgress;
 }
 
-// Only a finished round can be reviewed or reported.
+export interface RoundProgress {
+  models: Record<Provider, string>;
+  remaining: ScheduledCall[];
+  // Why the last run stopped. Missing when it finished, is still running or
+  // crashed.
+  stopReason?: string;
+  // Every round and trial together.
+  usedCost: number;
+  usedRequests: number;
+}
+
+// Kept as .json: every .jsonl file in a round counts as results.
+interface RunStatus {
+  state: "running" | "finished" | "stopped";
+  at: string;
+  stopReason?: string;
+}
+
+export function requireFinished({progress: {remaining}}: Round): void {
+  if (remaining.length > 0) {
+    throw new RunError(
+      `這一輪還有 ${remaining.length} 次沒有完成，不能審查或判斷是否通過`);
+  }
+}
+
 export function readRound(
   options: Pick<RunOptions, "set" | "stage" | "reasoning">,
   context: RunContext,
 ): Round {
   const {plan, roundDir, resultsPath} =
     prepare({...options, repeat: fullRepeat}, context);
-  if (plan.remaining.length > 0) {
-    throw new RunError(
-      `這一輪還有 ${plan.remaining.length} 次沒有完成，不能審查或產生報告`);
+  const status = readStatus(roundDir, options.set);
+  if (!existsSync(resultsPath) && status === undefined) {
+    throw new RunError("這一輪還沒有開始");
   }
   return {
     set: options.set,
@@ -201,7 +243,18 @@ export function readRound(
     roundDir,
     cases: loadCases(context.casesMarkdown)
       .filter((item) => item.set === options.set),
-    records: readJsonLines(resultsPath) as ResponseRecord[],
+    records: existsSync(resultsPath) ?
+      readJsonLines(resultsPath) as ResponseRecord[] : [],
+    progress: {
+      models: {
+        claude: plan.settings.claude.model,
+        openai: plan.settings.openai.model,
+      },
+      remaining: plan.remaining,
+      stopReason: status?.stopReason,
+      usedCost: plan.usedCost,
+      usedRequests: plan.usedRequests,
+    },
   };
 }
 
@@ -267,6 +320,12 @@ function prepare(options: RunOptions, context: RunContext) {
       sum + maxCostOf(call, settings[call.provider]), 0),
     usedCost: ledger.totalCost,
     usedRequests: ledger.requests,
+    blockers: [
+      ...findBlockers(context.approvals, context.casesMarkdown, settings),
+      ...ledger.overReserved
+        .filter((id) => !context.approvals.acceptedOverReserved.includes(id))
+        .map((id) => `第 ${id} 次請求的實際費用高於預留，還沒有確認原因`),
+    ],
   };
   return {plan, ledger, roundDir, trialsDir, resultsPath};
 }
@@ -302,6 +361,16 @@ async function runLocked(
 ): Promise<RunResult> {
   const {plan, ledger, roundDir, trialsDir, resultsPath} =
     prepare(options, context);
+  if (plan.blockers.length > 0) {
+    throw new RunError(`還不能呼叫 API：\n- ${plan.blockers.join("\n- ")}`);
+  }
+  const saveState = (status: Omit<RunStatus, "at">) => {
+    // A finished round keeps its state when it is run again.
+    if (plan.isTrial || plan.remaining.length === 0) return;
+    saveJson(roundDir, statusFileName(options.set),
+      {...status, at: new Date().toISOString()});
+  };
+  saveState({state: "running"});
   let outputPath = resultsPath;
   if (plan.isTrial) {
     mkdirSync(trialsDir, {recursive: true});
@@ -354,6 +423,8 @@ async function runLocked(
     }
   }
 
+  saveState({state: stopReason === undefined ? "finished" : "stopped",
+    stopReason});
   return {
     roundId: plan.roundId,
     completed,
@@ -367,6 +438,7 @@ async function runLocked(
 interface CallOutcome {
   response: ProviderResponse;
   retries: number;
+  totalMs: number;
   cost: number;
   isOverReserved: boolean;
 }
@@ -378,20 +450,20 @@ async function callWithRetry(
   {apiKeys, request = fetch, sleep = wait}: RunDependencies,
   purpose: string,
 ): Promise<CallOutcome> {
+  const startedAt = performance.now();
   let cost = 0;
-  let isOverReserved = false;
   for (let attempt = 1; ; attempt += 1) {
     const id = ledger.reserve(maxCostOf(call, settings), purpose);
     const response = await callProvider(
       call.item.input, settings, apiKeys[call.provider], request);
-    if (response.usage) {
-      isOverReserved = !ledger.settle(
-        id, actualCost(settings.model, response.usage));
-    }
+    const isOverReserved = response.usage !== undefined &&
+      !ledger.settle(id, actualCost(settings, response.usage));
     cost += ledger.costOf(id);
 
-    if (attempt === maxAttempts || !canRetry(response)) {
-      return {response, retries: attempt - 1, cost, isOverReserved};
+    // A wrong estimate could break the budget, so it also ends the retries.
+    if (isOverReserved || attempt === maxAttempts || !canRetry(response)) {
+      const totalMs = Math.round(performance.now() - startedAt);
+      return {response, retries: attempt - 1, totalMs, cost, isOverReserved};
     }
     await sleep(retryDelayMs);
   }
@@ -417,7 +489,7 @@ function createRecord(
   {provider, item, repeat}: ScheduledCall,
   set: RunOptions["set"],
   settings: ModelSettings,
-  {response, retries, cost}: CallOutcome,
+  {response, retries, totalMs, cost}: CallOutcome,
 ): ResponseRecord {
   return {
     caseId: item.id,
@@ -432,6 +504,7 @@ function createRecord(
     modelEvaluation: evaluateModel(response),
     backendEvaluation: evaluateBackend(item.input, response),
     latencyMs: response.latencyMs,
+    totalMs,
     errorCode: response.errorCode,
     httpStatus: response.httpStatus,
     retries,
@@ -454,8 +527,7 @@ function selectCases(
 }
 
 function maxCostOf(call: ScheduledCall, settings: ModelSettings): number {
-  return maxCost(settings.model,
-    buildRequestBody(call.item.input, settings), settings.maxOutputTokens);
+  return maxCost(settings, buildRequestBody(call.item.input, settings));
 }
 
 function keyOf({provider, item, repeat}: ScheduledCall): string {
@@ -473,12 +545,29 @@ function listResultFiles(path: string): string[] {
     .map((name) => join(path, name));
 }
 
-// Renamed into place, so a crash cannot leave a half-written file.
 function saveSettings(roundDir: string, settings: unknown): void {
-  const path = join(roundDir, "settings.json");
-  if (existsSync(path)) return;
+  if (existsSync(join(roundDir, "settings.json"))) return;
+  saveJson(roundDir, "settings.json", settings);
+}
+
+function statusFileName(set: RunOptions["set"]): string {
+  return `${set}.status.json`;
+}
+
+function readStatus(
+  roundDir: string,
+  set: RunOptions["set"],
+): RunStatus | undefined {
+  const path = join(roundDir, statusFileName(set));
+  return existsSync(path) ?
+    JSON.parse(readFileSync(path, "utf8")) as RunStatus : undefined;
+}
+
+// Renamed into place, so a crash cannot leave a half-written file.
+function saveJson(roundDir: string, name: string, value: unknown): void {
+  const path = join(roundDir, name);
   mkdirSync(roundDir, {recursive: true});
-  writeFileSync(`${path}.tmp`, `${JSON.stringify(settings, null, 2)}\n`);
+  writeFileSync(`${path}.tmp`, `${JSON.stringify(value, null, 2)}\n`);
   renameSync(`${path}.tmp`, path);
 }
 
@@ -499,10 +588,6 @@ function lock(resultsDir: string): () => void {
       `另一個測試可能還在執行。確認沒有在執行後，再手動刪除 ${path}`);
   }
   return () => rmSync(path);
-}
-
-function sha256(text: string): string {
-  return createHash("sha256").update(text).digest("hex");
 }
 
 function wait(ms: number): Promise<void> {

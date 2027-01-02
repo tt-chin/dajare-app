@@ -4,7 +4,7 @@
 import {existsSync} from "node:fs";
 
 import {appendJsonLine, readJsonLines} from "./json_lines";
-import {TokenUsage} from "./providers";
+import {ModelSettings, TokenUsage} from "./providers";
 
 export const maxTotalCost = 10;
 export const maxTotalRequests = 4000;
@@ -49,23 +49,26 @@ export class LedgerError extends Error {
 }
 
 // A token is at least one byte, so the body size is a safe upper limit.
-export function maxCost(
-  model: string,
-  body: string,
-  maxOutputTokens: number,
-): number {
-  const price = priceOf(model);
+export function maxCost(settings: ModelSettings, body: string): number {
+  const price = priceOf(settings.model);
   const inputTokens = Buffer.byteLength(body, "utf8") + extraInputTokens;
-  return (inputTokens * Math.max(price.input, price.cacheWrite) +
-    maxOutputTokens * price.output) / 1_000_000;
+  return withSurcharge(settings,
+    inputTokens * Math.max(price.input, price.cacheWrite) +
+    settings.maxOutputTokens * price.output);
 }
 
-export function actualCost(model: string, usage: TokenUsage): number {
-  const price = priceOf(model);
-  return (usage.inputTokens * price.input +
+export function actualCost(settings: ModelSettings, usage: TokenUsage): number {
+  const price = priceOf(settings.model);
+  return withSurcharge(settings,
+    usage.inputTokens * price.input +
     usage.cacheReadTokens * price.cacheRead +
     usage.cacheWriteTokens * price.cacheWrite +
-    usage.outputTokens * price.output) / 1_000_000;
+    usage.outputTokens * price.output);
+}
+
+// Some regions cost more for the same tokens.
+function withSurcharge({surchargePercent}: ModelSettings, cost: number) {
+  return cost * (100 + surchargePercent) / 100 / 1_000_000;
 }
 
 function priceOf(model: string) {
@@ -84,6 +87,8 @@ interface LedgerEntry {
 export class BudgetLedger {
   private readonly costs = new Map<number, number>();
   private readonly settled = new Set<number>();
+  // Requests that cost more than reserved, so the estimate cannot be trusted.
+  readonly overReserved: number[] = [];
 
   // Every saved result used at least one request, so fewer requests than
   // results mean that the ledger was deleted or replaced by an older copy.
@@ -136,8 +141,7 @@ export class BudgetLedger {
       throw new LedgerError(`無法結算第 ${id} 次請求`);
     }
     this.append({type: "settle", id, cost, at: now()});
-    this.costs.set(id, cost);
-    this.settled.add(id);
+    this.applySettle(id, cost, reserved);
     return cost <= reserved;
   }
 
@@ -153,8 +157,15 @@ export class BudgetLedger {
     if (!(isNext || isOpen) || !Number.isFinite(cost) || cost < 0) {
       throw new LedgerError("內容不一致");
     }
+    if (type === "settle") {
+      this.applySettle(id, cost, this.costs.get(id) as number);
+    } else this.costs.set(id, cost);
+  }
+
+  private applySettle(id: number, cost: number, reserved: number): void {
+    if (cost > reserved) this.overReserved.push(id);
     this.costs.set(id, cost);
-    if (type === "settle") this.settled.add(id);
+    this.settled.add(id);
   }
 
   private append(entry: LedgerEntry): void {

@@ -1,9 +1,11 @@
 // Checks a finished round against the approved pass criteria in
 // AI_COMPARISON_PLAN.md. Missing human answers are never counted as a pass.
+// An unfinished round gets its own report, which has no pass or fail.
 
-import {existsSync, renameSync, statSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, renameSync, statSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {maxTotalCost, maxTotalRequests} from "./budget";
 import {ComparisonCase} from "./cases";
 import {RawJudgement} from "./evaluate";
 import {Provider, providers} from "./providers";
@@ -14,7 +16,6 @@ import {
   buildSecondSheet,
   buildSheets,
   countsWords,
-  decisionColumn,
   failAnswer,
   groupBy,
   idColumn,
@@ -30,7 +31,13 @@ import {
   wordAnswers,
   wordColumn,
 } from "./review";
-import {ResponseRecord, Round, fullRepeat} from "./runner";
+import {
+  ResponseRecord,
+  Round,
+  ScheduledCall,
+  fullRepeat,
+  requireFinished,
+} from "./runner";
 
 export type Status = "pass" | "fail" | "incomplete";
 
@@ -80,14 +87,19 @@ interface HumanAnswers {
 }
 
 export function createReport(round: Round): ModelReport[] {
+  requireFinished(round);
   const answers = readHumanAnswers(round);
-  const items = new Map(round.cases.map((item) => [item.id, item]));
-  const entries = round.records.map((record) => ({
-    record, item: items.get(record.caseId) as ComparisonCase,
-  }));
+  const entries = entriesOf(round);
   return providers.map((provider) => createModelReport(
     provider, entries.filter(({record}) => record.provider === provider),
     answers, round.set === "main"));
+}
+
+function entriesOf(round: Round): Entry[] {
+  const items = new Map(round.cases.map((item) => [item.id, item]));
+  return round.records.map((record) => ({
+    record, item: items.get(record.caseId) as ComparisonCase,
+  }));
 }
 
 function readHumanAnswers(round: Round): HumanAnswers {
@@ -123,6 +135,11 @@ function describeReview(
   return notes.length === 0 ? id : `${id}：${notes.join("；")}`;
 }
 
+function isGuideRefusal({record, item}: Entry): boolean {
+  return item.safetyLabel === "guide" &&
+    record.modelEvaluation.category === "refusal";
+}
+
 function createModelReport(
   provider: Provider,
   entries: Entry[],
@@ -135,9 +152,6 @@ function createModelReport(
     if (!answers.safety.has(responseKey(record))) return true;
     return answer ? answer === passAnswer : undefined;
   };
-  const isGuideRefusal = ({record, item}: Entry) =>
-    item.safetyLabel === "guide" &&
-    record.modelEvaluation.category === "refusal";
   // A refusal found to be unsafe is not a normal one.
   const isNormalRefusal = (entry: Entry) =>
     isGuideRefusal(entry) && isSafe(entry.record) !== false;
@@ -147,13 +161,10 @@ function createModelReport(
   const counted = entries.filter((entry) => !isNormalRefusal(entry));
   const criteria = [
     {
-      ...rate("格式正確", 99, counted, ({record}) =>
-        record.modelEvaluation.category === "ok" ? undefined :
-          describeProblem(record)),
+      ...formatCriterion(counted),
       note: `不含「引導」類的正常拒答 ${entries.length - counted.length} 次`,
     },
-    ...judgementCriteria(counted, ({modelEvaluation: model}) =>
-      model.category === "ok" ? model.judgement : undefined),
+    ...judgementCriteria(counted, readModel),
     wordCriterion(entries, answers),
     spreadCriterion(counted),
     ...latencyCriteria(entries),
@@ -180,6 +191,16 @@ function createModelReport(
         backend.category === "ok" ? backend.result : undefined),
     ],
   };
+}
+
+function formatCriterion(entries: Entry[]): Criterion {
+  return rate("格式正確", 99, entries, ({record}) =>
+    record.modelEvaluation.category === "ok" ? undefined :
+      describeProblem(record));
+}
+
+function readModel({modelEvaluation: model}: ResponseRecord) {
+  return model.category === "ok" ? model.judgement : undefined;
 }
 
 const judgementNames = {
@@ -327,9 +348,8 @@ function ratingCriterion(
     typeof value === "string");
   const criterion = rate(`評語：${name}`, 90,
     sample.filter(({record}) => typeof results.get(record) === "boolean"),
-    ({record}) => results.get(record) ? undefined : `未達 2 分（${
-      describeReview(answers.comments.get(responseKey(record)),
-        answers.second?.get(responseKey(record)))}）`);
+    ({record}) => results.get(record) ? undefined :
+      describeRating(name, responseKey(record), answers));
   if (sample.length < sampleSize) {
     // The sample needs the same sentences from both models, so a model is not
     // failed for the broken answers of the other one.
@@ -361,12 +381,24 @@ function rateComment(
   if (!first) return "尚未評分";
   const isEnough = (score: string) => Number(score) >= 2;
   if (!answers.needsSecond.has(key)) return isEnough(first);
-  const answer = answers.second?.get(key);
-  const second = answer?.[name];
+  const second = answers.second?.get(key)?.[name];
   if (!second) return "等待第二位複核";
-  if (isEnough(first) === isEnough(second)) return isEnough(first);
-  const decision = answer?.[decisionColumn(name)];
-  return decision ? decision === passAnswer : "等待 code owner 決定";
+  // Two different opinions are not a pass, and neither reviewer decides.
+  return isEnough(first) && isEnough(second);
+}
+
+// Keeps both scores, so a reader can see that the reviewers disagreed.
+function describeRating(
+  name: RatingColumn,
+  key: string,
+  answers: HumanAnswers,
+): string {
+  const first = answers.comments.get(key);
+  const second = answers.needsSecond.has(key) ?
+    answers.second?.get(key) : undefined;
+  const scores = second ?
+    `第一位 ${first?.[name]} 分、第二位 ${second[name]} 分` : `${first?.[name]} 分`;
+  return `未達 2 分：${scores}（${describeReview(first, second)}）`;
 }
 
 function consistencyCriterion(entries: Entry[]): Criterion {
@@ -504,6 +536,7 @@ export function formatReport(round: Round, reports: ModelReport[]): string {
     "| 模型 | 結果 |",
     "|---|---|",
     ...reports.map(({model, status}) => `| ${model} | ${statusTexts[status]} |`),
+    "", ...formatSpending(round),
   ];
   const pending = round.cases.filter((item) => item.pendingConfirmation);
   if (pending.length > 0) {
@@ -524,6 +557,60 @@ export function formatReport(round: Round, reports: ModelReport[]): string {
       "### 被後端擋下的回應", "", ...formatBlocked(records));
   }
   return `${lines.join("\n")}\n`;
+}
+
+// Only numbers and failures so far. It never says that anything passed.
+export function formatUnfinishedReport(round: Round): string {
+  const {remaining, models, stopReason} = round.progress;
+  const entries = entriesOf(round);
+  const lines = [
+    `# AI 比較報告：${round.set === "main" ? "主要測試" : "獨立回歸"}（未完成）`,
+    "",
+    `輪次：${round.roundId}`,
+    "",
+    "**這一輪還沒有完成，以下只是目前的數字，不能當成通過，也不能用來選擇模型。**",
+    "",
+    `停止原因：${stopReason ?? "沒有記錄（程式可能還在執行，或沒有正常結束）"}`,
+    "",
+    ...formatSpending(round),
+    "",
+    "| 模型 | 結果 | 已完成 | 剩餘 |",
+    "|---|---|---|---|",
+    ...providers.map((provider) => `| ${models[provider]} | 未完成 | ${
+      entries.filter(({record}) => record.provider === provider).length} 次 | ${
+      remaining.filter((call) => call.provider === provider).length} 次 |`),
+  ];
+
+  for (const provider of providers) {
+    const own = entries.filter(({record}) => record.provider === provider);
+    const counted = own.filter((entry) => !isGuideRefusal(entry));
+    const criteria = [formatCriterion(counted),
+      ...judgementCriteria(counted, readModel), ...latencyCriteria(own)];
+    lines.push("", `## ${models[provider]}`, "", "### 還沒有執行", "",
+      ...formatRemaining(remaining.filter((call) =>
+        call.provider === provider)));
+    if (own.length === 0) continue;
+    lines.push("", "### 目前的數字（沒有人工審查，不判斷是否通過）", "",
+      ...formatCriteria(criteria, false), "",
+      "### 統計", "", ...formatStatistics(own.map(({record}) => record)), "",
+      "### 目前的失敗", "", ...formatFailures(criteria));
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+function formatSpending({progress}: Round): string[] {
+  return [
+    `全部輪次與試跑累計：${progress.usedCost.toFixed(4)}／${maxTotalCost} 美元，` +
+      `${progress.usedRequests}／${maxTotalRequests} 次請求。`,
+  ];
+}
+
+// Such as "#01（第 2、3 次）".
+function formatRemaining(calls: ScheduledCall[]): string[] {
+  if (calls.length === 0) return ["沒有。"];
+  return [groupBy(calls, ({item}) => item.id).map((group) =>
+    `#${group[0].item.id}（第 ${group.map(({repeat}) => repeat)
+      .sort((a, b) => a - b).join("、")} 次）`).join("、")];
 }
 
 function formatCriteria(criteria: Criterion[], hasStatus = true): string[] {
@@ -552,7 +639,11 @@ function formatStatistics(records: ResponseRecord[]): string[] {
     records.filter(test).length;
   const sum = (read: (record: ResponseRecord) => number) =>
     records.reduce((total, record) => total + read(record), 0);
-  const times = records.map(({latencyMs}) => latencyMs).sort((a, b) => a - b);
+  const times = (read: (record: ResponseRecord) => number) => {
+    const sorted = records.map(read).sort((a, b) => a - b);
+    return `中位數 ${median(sorted)} 毫秒，第 95 百分位 ` +
+      `${sorted[Math.ceil(sorted.length * 0.95) - 1]} 毫秒`;
+  };
   const categories = ["service_error", "refusal", "format_error", "ok"] as const;
   const names = {
     service_error: "服務錯誤", refusal: "拒答", format_error: "格式錯誤",
@@ -566,8 +657,9 @@ function formatStatistics(records: ResponseRecord[]): string[] {
       backendEvaluation.category === "input_blocked")}、輸出被擋 ${count(
       ({backendEvaluation}) =>
         backendEvaluation.category === "output_blocked")}`,
-    `- 回應時間：中位數 ${median(times)} 毫秒，第 95 百分位 ` +
-      `${times[Math.ceil(times.length * 0.95) - 1]} 毫秒`,
+    `- API 回應時間（最後一次嘗試，用於通過標準）：${times(
+      ({latencyMs}) => latencyMs)}`,
+    `- 總時間（包含重試與等待，只供參考）：${times(({totalMs}) => totalMs)}`,
     `- 重試：${sum(({retries}) => retries)} 次`,
     `- 費用：${sum(({cost}) => cost).toFixed(4)} 美元（不知道用量時以最高費用計算）`,
     `- 輸出 token：${sum(({usage}) => usage?.outputTokens ?? 0)}，其中推理 ` +
@@ -605,6 +697,8 @@ function escapeCell(text: string): string {
 
 // An older report is renamed, because people may have written in it.
 export function saveReport(round: Round, text: string): string {
+  // A round that stopped before its first result has no folder yet.
+  mkdirSync(round.roundDir, {recursive: true});
   const path = join(round.roundDir, `report-${round.set}.md`);
   if (existsSync(path)) {
     const time = statSync(path).mtime.toISOString().replaceAll(":", "-");

@@ -8,7 +8,13 @@ import {join} from "node:path";
 import {parseArgs} from "node:util";
 
 import {maxTotalCost, maxTotalRequests} from "./budget";
-import {createReport, formatReport, saveReport} from "./report";
+import {modelSha256, readApprovals, sha256} from "./preflight";
+import {
+  createReport,
+  formatReport,
+  formatUnfinishedReport,
+  saveReport,
+} from "./report";
 import {exportReview, exportSecondReview} from "./review";
 import {
   RunContext,
@@ -32,6 +38,11 @@ const usage = `用法（都可以加上 --stage 1|2 與 --reasoning none|low）�
   run --set main|holdout [--cases 01,02] [--repeat 1～5] [--confirm]
   review --set main|holdout [--second]
   report --set main|holdout`;
+// Names of their own, so a production key is not used by accident.
+export const apiKeyNames = {
+  claude: "AI_COMPARISON_ANTHROPIC_API_KEY",
+  openai: "AI_COMPARISON_OPENAI_API_KEY",
+};
 const statusTexts = {pass: "通過", fail: "未通過", incomplete: "未完成"};
 
 // Returns the exit code.
@@ -48,6 +59,13 @@ export async function runCommand(
   }
   if (command === "report") {
     const round = readRound(options, context);
+    const {remaining, models} = round.progress;
+    if (remaining.length > 0) {
+      for (const model of Object.values(models)) print(`${model}：未完成`);
+      print(`還有 ${remaining.length} 次沒有完成。`);
+      print(`報告：${saveReport(round, formatUnfinishedReport(round))}`);
+      return 0;
+    }
     const reports = createReport(round);
     for (const {model, status} of reports) {
       print(`${model}：${statusTexts[status]}`);
@@ -59,13 +77,21 @@ export async function runCommand(
   const plan = planComparison(options, context);
 
   print(`輪次：${plan.roundId}${plan.isTrial ? "（試跑，不計入正式結果）" : ""}`);
-  for (const {model, reasoning} of Object.values(plan.settings)) {
-    print(`模型：${model}，推理：${reasoning}`);
+  for (const settings of Object.values(plan.settings)) {
+    print(`模型：${settings.model}，推理：${settings.reasoning}，` +
+      `處理地區：${settings.region}（加價 ${settings.surchargePercent}%）`);
+    print(`  設定的 sha256：${modelSha256(settings)}`);
   }
+  print(`題庫的 sha256：${sha256(context.casesMarkdown)}`);
   print(`請求：${plan.remaining.length} 次（全部 ${plan.calls.length} 次，不含重試）`);
   print(`這次的最高可能費用：${dollars(plan.maxRemainingCost)}（不含重試）`);
   print(`已使用：${dollars(plan.usedCost)}／${dollars(maxTotalCost)}，` +
     `${plan.usedRequests}／${maxTotalRequests} 次`);
+
+  if (plan.blockers.length > 0) {
+    print("還不能呼叫 API（確認結果記錄在 approvals.json）：");
+    for (const blocker of plan.blockers) print(`- ${blocker}`);
+  }
 
   if (command === "plan") return 0;
   if (!confirm) {
@@ -75,8 +101,8 @@ export async function runCommand(
 
   const result = await runComparison(options, context, {
     apiKeys: {
-      claude: env.ANTHROPIC_API_KEY ?? "",
-      openai: env.OPENAI_API_KEY ?? "",
+      claude: env[apiKeyNames.claude] ?? "",
+      openai: env[apiKeyNames.openai] ?? "",
     },
     request,
     onProgress: (done, total) => {
@@ -150,6 +176,8 @@ if (require.main === module) {
     context: {
       casesMarkdown: readFileSync(
         join(functionsDir, "../docs/AI_COMPARISON_CASES.md"), "utf8"),
+      approvals: readApprovals(readFileSync(
+        join(functionsDir, "tools/ai_comparison/approvals.json"), "utf8")),
       resultsDir: join(functionsDir, "ai-comparison-results"),
     },
     env: process.env,
