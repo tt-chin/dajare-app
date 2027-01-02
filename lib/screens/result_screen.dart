@@ -7,6 +7,7 @@ import '../widgets/character_performance.dart';
 import '../models/dajare_result.dart';
 import '../theme/magic_theme.dart';
 import '../widgets/magic_effects.dart';
+import '../widgets/magic_scaffold.dart';
 import '../widgets/primary_action_button.dart';
 
 class ResultScreen extends StatefulWidget {
@@ -27,27 +28,32 @@ class _ResultScreenState extends State<ResultScreen> {
   Widget build(BuildContext context) {
     final reaction = CharacterPresentation.reactionForLevel(result.level);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('判定結果')),
-      body: Stack(
-        children: [
-          const Positioned.fill(child: MagicSparkles()),
-          SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _ScoreGem(score: result.score),
-                      const SizedBox(height: 8),
-                      Visibility(
-                        visible: _ready,
-                        maintainState: true,
-                        maintainAnimation: true,
-                        maintainSize: true,
+    return MagicScaffold(
+      title: '判定結果',
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _ScoreGem(score: result.score),
+                const SizedBox(height: 8),
+                Visibility(
+                  visible: _ready,
+                  maintainState: true,
+                  maintainAnimation: true,
+                  maintainSize: true,
+                  // 天空是亮粉色，文字要放在白底上。
+                  child: Center(
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
                         child: Text(
                           CharacterPresentation.reactionLabel(reaction),
                           key: const Key('result_reaction'),
@@ -56,44 +62,43 @@ class _ResultScreenState extends State<ResultScreen> {
                               ?.copyWith(fontWeight: FontWeight.bold),
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      CharacterPerformance(
-                        reaction: reaction,
-                        imageKey: const Key('result_character_asset'),
-                        onFinished: () => setState(() => _ready = true),
-                      ),
-                      if (_ready) ...[
-                        const SizedBox(height: 24),
-                        Card(
-                          child: Padding(
-                            padding: const EdgeInsets.all(20),
-                            child: Text(
-                              result.comment,
-                              key: const Key('result_comment'),
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        _WordPair(word1: result.word1, word2: result.word2),
-                        const SizedBox(height: 32),
-                        PrimaryActionButton(
-                          key: const Key('try_again_button'),
-                          label: 'もういっかい！',
-                          icon: Icons.replay_rounded,
-                          onPressed:
-                              widget.onTryAgain ??
-                              () => Navigator.of(context).pop(),
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 20),
+                CharacterPerformance(
+                  reaction: reaction,
+                  imageKey: const Key('result_character_asset'),
+                  onFinished: () => setState(() => _ready = true),
+                ),
+                if (_ready) ...[
+                  const SizedBox(height: 24),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        result.comment,
+                        key: const Key('result_comment'),
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  _WordPair(word1: result.word1, word2: result.word2),
+                  const SizedBox(height: 32),
+                  PrimaryActionButton(
+                    key: const Key('try_again_button'),
+                    label: 'もういっかい！',
+                    icon: Icons.replay_rounded,
+                    onPressed:
+                        widget.onTryAgain ?? () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
