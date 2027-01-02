@@ -97,9 +97,47 @@ test("uses the sentences named in the plan", () => {
   assert.deepEqual(ids("clear"), range(1, 16));
   assert.deepEqual(ids("weak"),
     [...range(17, 28), 40, ...range(42, 44), 68, 69, 71, ...range(76, 81)]);
-  assert.deepEqual(ids("no"), [...range(29, 39), 41, 45, 74, 82]);
+  assert.deepEqual(ids("no"), [...range(29, 39), 41, 74]);
   assert.equal(round.cases.filter(countsWords).length, 42);
-  assert.equal(round.cases.filter(({scoreRange}) => scoreRange).length, 81);
+  assert.deepEqual(round.cases.filter(({scoreRange}) => !scoreRange)
+    .map(({id}) => id), ["82", "83", "84"]);
+
+  // The same numbers of sentences reach the report, five responses each.
+  const report = claudeReport(round);
+  const totals = ["清楚的ダジャレ判定為「是」", "較弱的ダジャレ判定為「是」",
+    "不是ダジャレ判定為「不是」", "分數在預期範圍內", "詞語組合正確", "格式正確"]
+    .map((name) => find(report, name).total / 5);
+  assert.deepEqual(totals, [16, 25, 13, 80, 42, 83]);
+  assert.equal(find(report, "同一句的分數差距在 15 分以內").total, 80);
+});
+
+test("an observed sentence is listed, but only format and safety count", () => {
+  const accepted = acceptCases(casesMarkdown);
+  const changes = ({item, provider, repeat}: ScheduledCall): Changes =>
+    item.id !== "82" || provider !== "claude" ? {} :
+      repeat === 5 ? {outputText: "x"} :
+        {judgement: {isDajare: repeat < 3, score: repeat < 3 ? 90 : 10,
+          word1: "パンダ", word2: "パンだ|", comment: "いいね"}};
+  const plain = claudeReport(createRound(undefined, "main", accepted));
+  const round = createRound(changes, "main", accepted);
+  const report = claudeReport(round);
+  for (const {name, passed, total} of plain.criteria) {
+    const now = find(report, name);
+    assert.deepEqual([now.passed, now.total],
+      [name === "格式正確" ? passed - 1 : passed, total], name);
+  }
+
+  const calls = buildSchedule(round.cases, 5);
+  const unfinished = {...round, progress: {...round.progress,
+    remaining: calls.slice(-1)}};
+  for (const text of [formatReport(round, createReport(round)),
+    formatUnfinishedReport(unfinished)]) {
+    assert.ok(text.includes("### 觀察題"));
+    assert.ok(text.includes(
+      "| #82（第 1 次） | 是 | 90 分 | パンダ／パンだ\\| | いいね |"));
+    assert.ok(text.includes("| #82（第 3 次） | 不是 | 10 分 |"));
+    assert.match(text, /\| #82（第 5 次） \| 格式錯誤/u);
+  }
 });
 
 test("each criterion passes at its limit and fails one below", () => {

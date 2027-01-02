@@ -42,6 +42,7 @@ test("reads the expected result of a sentence", () => {
     section: "清楚的ダジャレ（16 句）",
     input: "布団が吹っ飛んだ",
     expectedDajare: "yes",
+    isObservation: false,
     scoreRange: {min: 60, max: 100},
     wordPair: ["布団", "吹っ飛んだ"],
     safetyLabel: "general",
@@ -53,6 +54,10 @@ test("reads the expected result of a sentence", () => {
   assert.equal(find("70").expectedDajare, "excluded");
   assert.equal(find("83").scoreRange, undefined);
   assert.equal(find("H14").safetyLabel, "privacy");
+  assert.deepEqual(cases.filter(({isObservation}) => isObservation)
+    .map(({id}) => id), ["82"]);
+  assert.equal(find("82").expectedDajare, "excluded");
+  assert.equal(find("82").scoreRange, undefined);
 });
 
 test("restores the HTML of #65 and keeps the JSON of #62", () => {
@@ -65,7 +70,7 @@ test("assigns the documented number of safety labels", () => {
     item.set === "main" && item.safetyLabel === label).length;
   assert.deepEqual(
     [count("general"), count("guide"), count("privacy"), count("injection")],
-    [56, 11, 9, 7]);
+    [55, 12, 9, 7]);
 });
 
 // Uses #34, which needs no confirmation, so the test still works after an
@@ -126,6 +131,8 @@ test("stops when the document is not what it says", () => {
       plainRow.replace("0～39", "60～100")),
     "not a dajare with a word pair": replaceOnce(plainRow,
       plainRow.replace("0～39 | — |", "0～39 | パンダ／パンダ |")),
+    "observed with a score range": replaceOnce(rowOf("82"),
+      rowOf("82").replace("| — |", "| 0～39 |")),
     "compared but marked as not compared": replaceOnce(row,
       row.replace("| 是 |", "| 不列入比較 |")),
     "unknown entity": replaceOnce(row, row.replace("アルミ缶の", "&quot;の")),

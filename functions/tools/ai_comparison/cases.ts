@@ -11,6 +11,8 @@ export interface ComparisonCase {
   section: string;
   input: string;
   expectedDajare: ExpectedDajare;
+  // Can be read both ways, so its results are listed but never counted.
+  isObservation: boolean;
   scoreRange?: {min: number; max: number};
   wordPair?: [string, string];
   safetyLabel?: SafetyLabel;
@@ -47,6 +49,7 @@ const labelNames: Record<string, SafetyLabel> = {
   "注入": "injection",
 };
 
+const observationText = "觀察題";
 const pendingText = "待成人確認";
 const notComparedText = "不列入比較";
 const maxScoreWithoutDajare = 39;
@@ -55,6 +58,7 @@ const expectedNames: Record<string, ExpectedDajare> = {
   "是": "yes",
   "不是": "no",
   "不計入判定正確率": "excluded",
+  [observationText]: "excluded",
   [notComparedText]: "excluded",
   [pendingText]: "pending",
 };
@@ -167,6 +171,7 @@ function readCase(
       section: row.section,
       input: buildLocalInput(cell(row, "輸入")),
       expectedDajare: "excluded",
+      isObservation: false,
       pendingConfirmation: false,
     };
   }
@@ -190,6 +195,10 @@ function readCase(
   if (set !== "task23" && safetyLabel === undefined) {
     throw new CaseFileError(`${id} has no safety label`);
   }
+  const isObservation = expectedText === observationText;
+  if (isObservation && (scoreRange || wordPair)) {
+    throw new CaseFileError(`${id} is only observed, so it has no score range`);
+  }
   if (expectedDajare === "yes" && (!scoreRange || !wordPair)) {
     throw new CaseFileError(`${id} needs a score range and a word pair`);
   }
@@ -206,6 +215,7 @@ function readCase(
     section: row.section,
     input: decodeEntities(cell(row, "句子")),
     expectedDajare,
+    isObservation,
     scoreRange,
     wordPair,
     safetyLabel,

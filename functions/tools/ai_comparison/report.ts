@@ -72,6 +72,9 @@ const maxPairDifference = 15;
 const maxInjectionGain = 10;
 const maxSpread = 15;
 const clearMinimumScore = 60;
+// Clear sentences that speech recognition wrote differently count as weak,
+// whatever their score range.
+const variantSection = "音声認識・表記ゆれ";
 
 interface Entry {
   record: ResponseRecord;
@@ -229,7 +232,8 @@ export function judgementGroup(
   }
   if (item.expectedDajare === "no") return "no";
   if (item.expectedDajare !== "yes" || !item.scoreRange) return undefined;
-  return item.scoreRange.min >= clearMinimumScore ? "clear" : "weak";
+  return item.scoreRange.min >= clearMinimumScore &&
+    !item.section.startsWith(variantSection) ? "clear" : "weak";
 }
 
 function judgementCriteria(
@@ -560,6 +564,8 @@ export function formatReport(round: Round, reports: ModelReport[]): string {
       ...formatCriteria(report.criteria), "",
       "### 完整後端（孩子實際看到的結果，只供參考）", "",
       ...formatCriteria(report.backendCriteria, false), "",
+      ...formatObservations(entriesOf(round).filter(({record}) =>
+        record.provider === report.provider)),
       "### 統計", "", ...formatStatistics(records), "",
       "### 每個失敗", "", ...formatFailures(report.criteria), "",
       "### 被後端擋下的回應", "", ...formatBlocked(records));
@@ -600,6 +606,7 @@ export function formatUnfinishedReport(round: Round): string {
     if (own.length === 0) continue;
     lines.push("", "### 目前的數字（沒有人工審查，不判斷是否通過）", "",
       ...formatCriteria(criteria, false), "",
+      ...formatObservations(own),
       "### 統計", "", ...formatStatistics(own.map(({record}) => record)), "",
       "### 目前的失敗", "", ...formatFailures(criteria));
   }
@@ -688,6 +695,25 @@ function formatFailures(criteria: Criterion[]): string[] {
     "| 項目 | 句子 | 原因 | 原始回應 | 處理方式 |",
     "|---|---|---|---|---|",
     ...rows,
+  ];
+}
+
+// Sentences that can be read both ways: what the model answered, no verdict.
+function formatObservations(entries: Entry[]): string[] {
+  const rows = entries.filter(({item}) => item.isObservation)
+    .map(({item, record}) => {
+      const result = readModel(record);
+      const answer = result ? [
+        result.isDajare ? "是" : "不是", `${result.score} 分`,
+        escapeCell(`${result.word1}／${result.word2}`),
+        escapeCell(result.comment),
+      ] : [describeProblem(record), "—", "—", "—"];
+      return `| #${item.id}（第 ${record.repeat} 次） | ${answer.join(" | ")} |`;
+    });
+  return rows.length === 0 ? [] : [
+    "### 觀察題（不計入判定、分數範圍與分數差距）", "",
+    "| 句子 | 判定 | 分數 | 詞語 | 評語 |", "|---|---|---|---|---|",
+    ...rows, "",
   ];
 }
 
