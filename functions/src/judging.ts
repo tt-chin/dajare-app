@@ -1,4 +1,4 @@
-import {containsUnsafeContent} from "./safety";
+import {containsUnsafeContent, SafetyNotice} from "./safety";
 
 export type DajareLevel = "cold" | "good" | "laugh" | "genius" | "legend";
 
@@ -9,10 +9,23 @@ export interface JudgeResult {
   word2: string;
   comment: string;
   level: DajareLevel;
+  // Set only when the app must show a message instead of a score.
+  notice?: SafetyNotice;
 }
 
 export const unsafeRedirect =
   "ほかのことばでダジャレを作ってみよう！どうぶつや食べもののお題がおすすめだよ。";
+
+// Draft wording. A Japanese-speaking adult must approve it before release.
+const noticeComments: Record<SafetyNotice, string> = {
+  care: "つらい気もちがあるのかな。ひとりでがまんしなくていいよ。" +
+    "おうちの人や先生など、しんじられるおとなに話してみてね。" +
+    "いまあぶないと感じたら、すぐ近くのおとなをよんでね。\n" +
+    "24時間子供SOSダイヤル 0120-0-78310",
+  privacy: "名前や住所、電話番号は、ひみつにしておこうね。" +
+    "ほかのことばでダジャレを作ってみよう！",
+  redirect: unsafeRedirect,
+};
 
 const maxWordLength = 40;
 const maxCommentLength = 120;
@@ -36,15 +49,20 @@ export function levelFromScore(score: number): DajareLevel {
   return "cold";
 }
 
-export function createUnsafeFallback(): JudgeResult {
+export function createNoticeResult(notice: SafetyNotice): JudgeResult {
   return {
     isDajare: false,
     score: 0,
     word1: "",
     word2: "",
-    comment: unsafeRedirect,
+    comment: noticeComments[notice],
     level: "cold",
+    notice,
   };
+}
+
+export function createUnsafeFallback(): JudgeResult {
+  return createNoticeResult("redirect");
 }
 
 export function parseGeminiJudgeResponse(
@@ -91,7 +109,7 @@ export function parseGeminiJudgeResponse(
   }
 
   if (
-    containsUnsafeContent(`${word1}\n${word2}\n${comment}`) ||
+    [word1, word2, comment].some(containsUnsafeContent) ||
     forbiddenPresentation.test(`${word1}\n${word2}\n${comment}`)
   ) {
     return createUnsafeFallback();

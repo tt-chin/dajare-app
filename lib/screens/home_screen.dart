@@ -14,6 +14,7 @@ import '../widgets/primary_action_button.dart';
 import '../widgets/transformation_view.dart';
 import 'collection_screen.dart';
 import 'daily_topic_screen.dart';
+import 'notice_screen.dart';
 import 'result_screen.dart';
 import 'settings_screen.dart';
 
@@ -258,6 +259,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
 
+      if (!result.keepsInput) _clearInput();
       _showResult(result);
     } on DajareRateLimitedException {
       if (!mounted) return;
@@ -279,12 +281,28 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// 不留下疑似自傷或個資的內容，並忽略之後才到的語音結果。
+  void _clearInput() {
+    _stopSpeechInput();
+    _controller.clear();
+    _hasSpeechText = false;
+    _speechState = _SpeechInputState.idle;
+  }
+
   void _showResult(DajareResult result) {
+    // 每次結果只結束自己的判定；關閉動畫期間可能已經送出下一次。
+    var ended = false;
     void endJudging() {
+      if (ended) return;
+      ended = true;
       if (mounted && _isSubmitting) setState(() => _isSubmitting = false);
     }
 
-    final route = _ResultRoute(builder: (_) => ResultScreen(result: result));
+    final route = _ResultRoute(
+      builder: (_) => result.notice == null
+          ? ResultScreen(result: result)
+          : NoticeScreen(message: result.comment),
+    );
     final closed = Navigator.of(context).push(route);
     // 淡入期間保留變身畫面，變身鏡才不會在中間閃一下。
     route.animation!.addStatusListener((status) {
@@ -298,9 +316,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: !_isSubmitting,
-      child: _isSubmitting
-          ? TransformationView(text: _controller.text)
-          : _buildMirror(context),
+      child: _isSubmitting ? const TransformationView() : _buildMirror(context),
     );
   }
 

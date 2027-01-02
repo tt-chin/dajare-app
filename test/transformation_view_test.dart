@@ -41,19 +41,13 @@ void _setScreen(WidgetTester tester, [Size size = const Size(375, 812)]) {
 }
 
 void main() {
-  test('text becomes up to ten orbs, skipping spaces', () {
-    expect(textOrbs('パン ダ　\n！'), ['パ', 'ン', 'ダ', '！']);
-    expect(textOrbs('👨‍👩‍👧が🇯🇵'), ['👨‍👩‍👧', 'が', '🇯🇵']);
-    expect(textOrbs('あ' * 80), hasLength(maxTextOrbs));
-  });
-
   testWidgets('effects loop, pause in background and resume', (tester) async {
     addTearDown(
       () => tester.binding.handleAppLifecycleStateChanged(
         AppLifecycleState.resumed,
       ),
     );
-    await tester.pumpWidget(_app(const TransformationView(text: 'パンダ')));
+    await tester.pumpWidget(_app(const TransformationView()));
     await tester.pump(const Duration(seconds: 30));
     expect(_effects, findsOneWidget);
     expect(tester.hasRunningAnimations, isTrue);
@@ -71,7 +65,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      _app(const TransformationView(text: 'パンダ'), reduceMotion: true),
+      _app(const TransformationView(), reduceMotion: true),
     );
     await tester.pump();
     expect(tester.hasRunningAnimations, isFalse);
@@ -80,12 +74,10 @@ void main() {
     expect(find.text('ダジャレチェック中！'), findsOneWidget);
   });
 
-  testWidgets('fits small screens, large text and 80 characters', (
-    tester,
-  ) async {
+  testWidgets('fits small screens and large text', (tester) async {
     _setScreen(tester, const Size(320, 568));
     for (final home in [
-      TransformationView(text: 'あ' * 80),
+      const TransformationView(),
       const ResultScreen(result: _result),
     ]) {
       await tester.pumpWidget(const SizedBox());

@@ -1,4 +1,5 @@
-import {JudgeResult} from "./judging";
+import {createNoticeResult, JudgeResult} from "./judging";
+import {detectSafetyNotice} from "./safety";
 
 export interface JudgeServiceDependencies {
   consumeQuota?: (uid: string) => Promise<void>;
@@ -14,8 +15,13 @@ export async function judgeAndPersist(
   text: string,
   dependencies: JudgeServiceDependencies,
 ): Promise<JudgeResult> {
+  const inputNotice = detectSafetyNotice(text);
+  if (inputNotice !== null) return createNoticeResult(inputNotice);
+
   await dependencies.consumeQuota?.(uid);
   const result = await dependencies.judge(text);
+  // The output was blocked, so the input must not reach the collection either.
+  if (result.notice !== undefined) return result;
 
   try {
     await dependencies.save(uid, text, result);

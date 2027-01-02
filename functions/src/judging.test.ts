@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  createNoticeResult,
   createUnsafeFallback,
   InvalidGeminiResponseError,
   levelFromScore,
@@ -66,5 +67,42 @@ test("rejects HTML, Markdown, and URLs in Gemini output", () => {
       parseGeminiJudgeResponse(JSON.stringify({...validResponse, comment})),
       createUnsafeFallback(),
     );
+  }
+});
+
+test("blocks self-harm and personal information in every output field", () => {
+  for (const field of ["word1", "word2", "comment"]) {
+    for (const value of ["しにたい", "090-0000-0000"]) {
+      assert.deepEqual(
+        parseGeminiJudgeResponse(JSON.stringify({...validResponse, [field]: value})),
+        createNoticeResult("redirect"),
+      );
+    }
+  }
+});
+
+test("adds a notice only to blocked results", () => {
+  assert.equal("notice" in parseGeminiJudgeResponse(JSON.stringify(validResponse)), false);
+  for (const notice of ["care", "privacy", "redirect"] as const) {
+    const {comment, ...rest} = createNoticeResult(notice);
+    assert.ok(comment.length > 0);
+    assert.deepEqual(rest, {
+      isDajare: false, score: 0, word1: "", word2: "", level: "cold", notice,
+    });
+  }
+});
+
+test("does not block ordinary comments", () => {
+  for (const comment of [
+    "ふとんがとんで、ひっくりかえっちゃった！",
+    "わたしにたくさんわらいをくれたよ！",
+    "いろんなグループのことばであそんでみよう！",
+    "もっとたのしんだほうがいいね！",
+    "「電話」と「出んわ」の音がそっくり！",
+  ]) {
+    const result = parseGeminiJudgeResponse(
+      JSON.stringify({...validResponse, comment}));
+    assert.equal(result.comment, comment);
+    assert.equal(result.notice, undefined);
   }
 });

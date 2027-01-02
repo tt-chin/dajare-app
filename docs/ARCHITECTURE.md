@@ -1,12 +1,12 @@
 # ARCHITECTURE.md — 規格凍結 v1
 ## 架構
-Flutter → Anonymous Auth → HTTPS Callable `judgeDajare` → Functions 2nd gen → Gemini → 驗證/level/可信的 Firestore 寫入 → 正規化後的 Flutter 結果。
+Flutter → Anonymous Auth → HTTPS Callable `judgeDajare` → Functions 2nd gen → 輸入安全檢查 → Gemini → 驗證/輸出安全檢查/level → 可信的 Firestore 寫入 → 正規化後的 Flutter 結果。
 
 ### Flutter
 UI/導覽/輸入/載入/錯誤/角色呈現/呼叫 callable/讀取自己被允許存取的資料。不得呼叫 Gemini、持有密鑰、顯示原始 AI 內容或寫入可信分數。
 
 ### Functions
-以下事項的最終決定權：auth、App Check、驗證、安全、Gemini、schema/分數驗證、level 對應、可信資料保存、正規化錯誤。
+以下事項的最終決定權：auth、App Check、驗證、安全、Gemini、schema/分數驗證、level 對應、提示（`notice`）、可信資料保存、正規化錯誤。
 
 ### Gemini
 只回傳 `isDajare`、`score`、`word1`、`word2`、`comment`。不控制 UI/導覽/動畫/level。

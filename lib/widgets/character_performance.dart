@@ -123,14 +123,19 @@ class _CharacterPerformanceState extends State<CharacterPerformance>
     }
   }
 
+  /// 結果或提示已經蓋在上面時，不再搶回判定音樂。
+  void _refreshJudgingSound() {
+    if (ModalRoute.of(context)?.isCurrent ?? true) _updateJudgingSound();
+  }
+
   void _onSoundSettingChanged() =>
-      _judging ? _updateJudgingSound() : unawaited(_sound.stopResult(_owner));
+      _judging ? _refreshJudgingSound() : unawaited(_sound.stopResult(_owner));
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _active = state == AppLifecycleState.resumed;
     if (_judging) {
-      _updateJudgingSound();
+      _refreshJudgingSound();
     } else if (!_active) {
       unawaited(_sound.stopResult(_owner));
     }

@@ -14,16 +14,13 @@ import {
   runGeminiJudge,
 } from "./gemini";
 import {
-  createUnsafeFallback,
   InvalidGeminiResponseError,
   JudgeResult,
 } from "./judging";
-import {containsUnsafeContent} from "./safety";
 import {judgeAndPersist} from "./judge_service";
 import {consumeJudgeQuota, RateLimitError} from "./rate_limit";
 import {
   RequestValidationError,
-  UnsafeInputError,
   validateJudgeRequest,
 } from "./validation";
 
@@ -43,9 +40,6 @@ export const judgeDajare = onCall<unknown, Promise<JudgeResult>>(
     try {
       const uid = requireAuthenticatedUid(request.auth);
       const text = validateJudgeRequest(request.data);
-      if (containsUnsafeContent(text)) {
-        throw new UnsafeInputError();
-      }
       return await judgeAndPersist(uid, text, {
         consumeQuota: (uid) => consumeJudgeQuota(uid, undefined, onStage),
         judge: (input) => {
@@ -77,10 +71,6 @@ export const judgeDajare = onCall<unknown, Promise<JudgeResult>>(
           "invalid-argument",
           "入力内容を確認してください。",
         );
-      }
-
-      if (error instanceof UnsafeInputError) {
-        return createUnsafeFallback();
       }
 
       if (error instanceof RateLimitError) {

@@ -6,6 +6,7 @@ class DajareResult {
     required this.word2,
     required this.comment,
     required this.level,
+    this.notice,
   });
 
   final bool isDajare;
@@ -14,6 +15,13 @@ class DajareResult {
   final String word2;
   final String comment;
   final String level;
+
+  /// 有值時不得顯示分數，改用 `NoticeScreen` 顯示 [comment]。
+  /// 後端目前使用 `care`、`privacy` 與 `redirect`；不認識的值也視為提示。
+  final String? notice;
+
+  /// 只有確定沒有疑似自傷與個資時，才讓孩子修改原本的輸入。
+  bool get keepsInput => notice == null || notice == 'redirect';
 
   factory DajareResult.fromMap(Map<String, dynamic> data) {
     final isDajare = data['isDajare'];
@@ -43,6 +51,7 @@ class DajareResult {
       word2: word2,
       comment: comment,
       level: level,
+      notice: data['notice']?.toString(),
     );
   }
 }
