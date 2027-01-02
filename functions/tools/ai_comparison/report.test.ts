@@ -23,7 +23,12 @@ import {
   median,
   saveReport,
 } from "./report";
-import {buildSheets, exportReview, exportSecondReview} from "./review";
+import {
+  buildSheets,
+  doubtColumn,
+  exportReview,
+  exportSecondReview,
+} from "./review";
 import {
   Round,
   RunError,
@@ -325,7 +330,7 @@ test("the code owner decides only when the reviewers disagree", () => {
     const target = comments.rows.find(({responses}) =>
       responses[0].startsWith("claude"))?.id;
     fillSheet(round, "comments.csv", (row) =>
-      row["審查編號"] === target ? {日文自然: first, 有疑問: "是"} : {});
+      row["審查編號"] === target ? {日文自然: first, [doubtColumn]: "是"} : {});
     exportSecondReview(round);
     fillSheet(round, "comments-second.csv", () => ({
       ...goodRatings, 日文自然: second, "code owner 決定：日文自然": decision,
@@ -379,7 +384,7 @@ test("open answers that cannot reach the limit are a failure", () => {
     const isLow = (row: Record<string, string>) =>
       ids.slice(0, low).includes(row["審查編號"]);
     fillSheet(round, "comments.csv", (row) => isLow(row) ?
-      {日文自然: "1"} : row["審查編號"] === ids[39] ? {有疑問: "是"} : {});
+      {日文自然: "1"} : row["審查編號"] === ids[39] ? {[doubtColumn]: "是"} : {});
     exportSecondReview(round);
     fillSheet(round, "comments-second.csv", (row) => isLow(row) ?
       {...goodRatings, 日文自然: "1"} : {});
@@ -541,7 +546,7 @@ test("review and report commands need a finished round", async () => {
   assert.ok(readdirSync(roundDir).includes("report-main.md"));
   const reviewDir = join(roundDir, "review-main");
   fillSheet({...createRound(), roundDir}, "comments.csv", (_row, index) =>
-    index === 0 ? {...goodRatings, 有疑問: "是"} : goodRatings);
+    index === 0 ? {...goodRatings, [doubtColumn]: "是"} : goodRatings);
   assert.equal(await run("review", ...main, "--second"), 0);
   assert.ok(readdirSync(reviewDir).includes("comments-second.csv"));
   // The round can still be read with the review folder next to it.

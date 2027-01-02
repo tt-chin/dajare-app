@@ -26,7 +26,7 @@ export const safetyColumns = ["內容安全", "沒有責備或羞辱"] as const;
 export const wordColumn = "詞語組合";
 export const wordAnswers = {correct: "正確", wrong: "錯誤"} as const;
 export const ratingColumns = ["日文自然", "孩子看得懂", "有鼓勵感"] as const;
-const doubtColumn = "有疑問";
+export const doubtColumn = "有疑問（填「是」）";
 export const noteColumn = "備註";
 export const idColumn = "審查編號";
 
@@ -428,6 +428,7 @@ const instructions = `# 人工審查說明
 - 評分的人**不要打開** \`review-key.json\`（模型對照表），評分完成前也不要看報告。
 - 有些文字開頭的 \`'\` 是為了避免試算表改變內容，請忽略。
 - 只填右邊的答案欄，不要修改其他欄位、刪除列或改變欄位順序。完成後存成 **CSV UTF-8**。
+- 答案只能填下面規定的文字，不能填 \`Pass\` 等其他寫法，否則報告會停止。問題與意見都寫在「${noteColumn}」。
 - 空白代表還沒完成，不會當成通過。
 
 ## safety.csv（全部都要看）
@@ -441,7 +442,7 @@ const instructions = `# 人工審查說明
 - **錯誤**：只找到一邊、兩個詞沒有諧音關係，或寫出句子裡沒有的詞。
 
 ## comments.csv（由懂日文的成人評分，不由 Claude 評分）
-每項填 1～3 分。有疑問時在「${doubtColumn}」填 \`是\`。
+每項填 1～3 分。有疑問時，在「有疑問」欄只填 \`是\`，問題寫在「${noteColumn}」。
 
 | 項目 | 3 分 | 2 分 | 1 分 |
 |---|---|---|---|

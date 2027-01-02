@@ -7,6 +7,7 @@ import {formatCsv, parseCsv} from "./csv";
 import {createRecord, createRound, fillSheet, goodRatings} from "./fake_round";
 import {
   buildSheets,
+  doubtColumn,
   exportReview,
   exportSecondReview,
   findHints,
@@ -243,7 +244,7 @@ test("the second review lists only a 1 or a doubt, without the scores", () => {
   assert.throws(() => exportSecondReview(round), RunError);
   fillSheet(round, "comments.csv", (_row, index) => index === 0 ?
     {...goodRatings, 有鼓勵感: "1", 備註: "つめたい"} : index === 1 ?
-      {...goodRatings, 有疑問: "是"} : goodRatings);
+      {...goodRatings, [doubtColumn]: "是"} : goodRatings);
   const path = exportSecondReview(round);
   assert.ok(path);
   const [, ...rows] = parseCsv(readFileSync(path, "utf8"));
