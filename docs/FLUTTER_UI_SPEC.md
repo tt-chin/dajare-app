@@ -67,6 +67,6 @@ Flutter 負責反應的視覺呈現、素材、動畫、顏色、widget、導覽
 - 判定等待中使用已選角色的正式 PNG sequence：`assets/animations/character_a/judging/` 或 `character_b/judging/` ；A/B 皆為 frame_00～47；A/B 皆為 12 FPS / 4 秒連續循環，邊界不暫停。最後 125ms 與 frame_00 交叉淡化，降低首尾姿勢差異的突兀感。依真正的請求完成時間結束，不延遲 AI 回應；載入失敗退回原有 normal PNG。沿用 Flutter ImageCache 與 gaplessPlayback，進入等待畫面時為選中角色預載一次，不在每幀或每圈重新預載。
 - Result 使用既有 level → reaction 對應，約 700ms 的寶石飛入與輕微 scale/bounce 後顯示完整結果。系統要求減少動畫時直接顯示。
 - 一般設定畫面提供サウンド ON/OFF，沿用 shared_preferences 本地保存（`sound_enabled`，預設 OFF）。啟動時的角色選擇依「狀態/導覽」一節。
-- 沿用 audioplayers 與單一音效服務。一般畫面（含角色選擇、變身鏡、題目、圖鑑、設定）循環 background.mp3；判定等待時停止一般 BGM，改循環 judging.mp3；結果畫面停止判定 BGM，返回一般畫面後恢復一般 BGM。切換歌曲由頭開始，不保留原播放位置。
-- Sound OFF 或背景狀態會停止播放；回到前景時依目前畫面恢復需要的 BGM。結果 SE 不因返回前景重播。現有 reaction SE 擴充點保留，但此次素材未提供 SE。
+- 沿用 audioplayers 與單一音效服務。一般畫面（含角色選擇、變身鏡、題目、圖鑑、設定）循環 background.mp3；判定等待時停止一般 BGM，改循環 judging.mp3；結果畫面停止判定 BGM，播放一次 result.m4a，並恢復一般 BGM；返回一般畫面時 BGM 繼續播放。切換歌曲由頭開始，不保留原播放位置。
+- Sound OFF 或背景狀態會停止播放；回到前景時依目前畫面恢復需要的 BGM。結果 SE 疊加在一般 BGM 上，每次結果只播放一次，所有分數與反應共用同一個；不因畫面重建、重新開啟音效或返回前景而重播。離開結果、關閉音效或進入背景時停止。
 - 音源可省略，缺少或播放失敗不影響判定。檔名與加入方式見 `assets/audio/README.md`；不得使用授權不明音源。

@@ -64,7 +64,12 @@ class _CharacterPerformanceState extends State<CharacterPerformance>
         widget.onFinished?.call();
       }
     });
-    _updateSound();
+    if (_judging) {
+      _updateJudgingSound();
+    } else if (_active && _settings.enabled.value) {
+      // Only here, so rebuilding, unmuting or resuming never replays it.
+      unawaited(_sound.playResult(_owner));
+    }
   }
 
   @override
@@ -110,27 +115,25 @@ class _CharacterPerformanceState extends State<CharacterPerformance>
     }
   }
 
-  void _updateSound() {
+  void _updateJudgingSound() {
     if (_active && _settings.enabled.value) {
-      unawaited(_sound.play(_owner, widget.reaction));
+      unawaited(_sound.playJudging(_owner));
     } else {
       unawaited(_sound.stop(_owner));
     }
   }
 
-  void _onSoundSettingChanged() {
-    if (_judging) {
-      _updateSound();
-    } else {
-      // Toggling ON on a result resumes ordinary BGM, not a stale result SE.
-      unawaited(_sound.stop(_owner));
-    }
-  }
+  void _onSoundSettingChanged() =>
+      _judging ? _updateJudgingSound() : unawaited(_sound.stopResult(_owner));
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _active = state == AppLifecycleState.resumed;
-    if (!_active || _judging) _updateSound();
+    if (_judging) {
+      _updateJudgingSound();
+    } else if (!_active) {
+      unawaited(_sound.stopResult(_owner));
+    }
     if (_judging && !MediaQuery.disableAnimationsOf(context)) {
       _active ? _controller.repeat() : _controller.stop();
     }
@@ -140,7 +143,7 @@ class _CharacterPerformanceState extends State<CharacterPerformance>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _settings.enabled.removeListener(_onSoundSettingChanged);
-    unawaited(_sound.stop(_owner));
+    unawaited(_judging ? _sound.stop(_owner) : _sound.stopResult(_owner));
     _controller.dispose();
     super.dispose();
   }
