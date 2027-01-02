@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {judgeAndPersist} from "./judge_service";
-import {JudgeResult} from "./judging";
+import {createNoticeResult, JudgeResult} from "./judging";
 import {safeDiagnostics} from "./diagnostics";
 
 const result: JudgeResult = {
@@ -104,4 +104,36 @@ test("checks rate protection before calling Gemini", async () => {
     }),
   );
   assert.equal(judgeCalled, false);
+});
+
+test("blocked input never reaches the quota, the AI or the collection", async () => {
+  for (const [text, notice] of [
+    ["しにたい", "care"],
+    ["でんわは090-0000-0000だよ", "privacy"],
+    ["しねしねしね", "redirect"],
+  ] as const) {
+    const returned = await judgeAndPersist("user-1", text, {
+      consumeQuota: async () => assert.fail("must not use the quota"),
+      judge: async () => assert.fail("must not call the AI"),
+      save: async () => assert.fail("must not save"),
+      cleanup: async () => assert.fail("must not clean up"),
+      onSaveFailure: () => assert.fail("must not log"),
+      onCleanupFailure: () => assert.fail("must not log"),
+    });
+    assert.deepEqual(returned, createNoticeResult(notice));
+  }
+});
+
+test("blocked output uses the quota but is not saved", async () => {
+  const calls: string[] = [];
+  const blocked = createNoticeResult("redirect");
+  const returned = await judgeAndPersist("user-1", "ねこがかわいい", {
+    consumeQuota: async () => { calls.push("quota"); },
+    judge: async () => { calls.push("judge"); return blocked; },
+    save: async () => assert.fail("must not save"),
+    cleanup: async () => assert.fail("must not clean up"),
+    onSaveFailure: () => assert.fail("must not log"),
+  });
+  assert.equal(returned, blocked);
+  assert.deepEqual(calls, ["quota", "judge"]);
 });
