@@ -83,6 +83,9 @@ export async function runCommand(
     print(`  設定的 sha256：${modelSha256(settings)}`);
   }
   print(`題庫的 sha256：${sha256(context.casesMarkdown)}`);
+  if (options.set === "holdout") {
+    print(`獨立回歸要核准的 sha256：${plan.settingsSha256}`);
+  }
   print(`請求：${plan.remaining.length} 次（全部 ${plan.calls.length} 次，不含重試）`);
   print(`這次的最高可能費用：${dollars(plan.maxRemainingCost)}（不含重試）`);
   print(`已使用：${dollars(plan.usedCost)}／${dollars(maxTotalCost)}，` +

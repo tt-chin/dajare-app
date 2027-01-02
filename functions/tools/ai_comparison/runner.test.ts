@@ -14,8 +14,10 @@ import {join} from "node:path";
 import test from "node:test";
 
 import {LedgerError, maxCost, prices} from "./budget";
+import {loadCases} from "./cases";
 import {acceptCases, approve, claudeBody, fakeApi, fakeKeys}
   from "./fake_api";
+import {findUsedInputs, hashPrompt} from "./holdout";
 import {apiKeyNames, runCommand} from "./main";
 import {modelSha256, readApprovals} from "./preflight";
 import {settingsFor} from "./providers";
@@ -466,6 +468,7 @@ test("the approvals in the repository cannot start a request yet", async () => {
     text.replace("2027-01-02", "tt"),
     text.replace("{", "{\"name\": \"x\","),
     text.replace("\"sha256\": null", "\"sha256\": \"abc\""),
+    text.replace("\"holdout\"", "\"regression\""),
     text.replace("[]", "[0]"),
     text.replace("[]", "[{\"request\": 1}]"),
   ]) {
@@ -549,18 +552,200 @@ test("refuses incomplete ledgers and damaged results", async () => {
   assert.equal(api.calls.length, 0);
 });
 
+// As if the final prompt and settings had been approved.
+function approveHoldout(context: RunContext, options: RunOptions): RunContext {
+  const {settingsSha256} =
+    planComparison({...options, set: "main"}, context);
+  return {...context, approvals: {...context.approvals,
+    holdout: {confirmedOn: "2027-01-03", sha256: settingsSha256}}};
+}
+
+const holdout: RunOptions = {...main, set: "holdout"};
+const holdoutTrial: RunOptions = {...holdout, caseIds: ["H01"], repeat: 1};
+
+function inputOf(id: string): string {
+  return loadCases(casesMarkdown).find((item) => item.id === id)?.input ?? "";
+}
+
+async function assertBlocked(
+  options: RunOptions,
+  context: RunContext,
+  reason: string,
+) {
+  const api = fakeApi();
+  assert.ok(planComparison(options, context).blockers
+    .some((text) => text.includes(reason)), reason);
+  await assert.rejects(start(options, context, api), (thrown: Error) =>
+    thrown instanceof RunError && thrown.message.includes(reason), reason);
+  assert.equal(api.calls.length, 0);
+}
+
+// Another main round, as after a change to the prompt, settings or sentences.
+function seedOtherRound(options: RunOptions, context: RunContext): void {
+  const {roundId, calls} = planComparison({...options, set: "main"}, context);
+  const dir = join(context.resultsDir, "rounds", roundId);
+  mkdirSync(dir, {recursive: true});
+  writeFileSync(join(dir, "main.jsonl"), calls.map(({provider, item, repeat}) =>
+    `${JSON.stringify({provider, caseId: item.id, repeat})}\n`).join(""));
+  // Every saved result needs a request in the ledger.
+  const path = join(context.resultsDir, "ledger.jsonl");
+  const before = readRecords(path)
+    .filter((entry) => "type" in entry && entry.type === "reserve").length;
+  appendFileSync(path, calls.map((_call, index) => `${JSON.stringify(
+    {type: "reserve", id: before + index + 1, cost: 0})}\n`).join(""));
+}
+
+test("the holdout needs an approval of exactly these settings", async () => {
+  const context = newContext();
+  seedRound(context);
+  const approved = approveHoldout(context, main);
+  const wrongHash = structuredClone(approved);
+  wrongHash.approvals.holdout.sha256 = "0".repeat(64);
+  for (const options of [holdout, holdoutTrial]) {
+    await assertBlocked(options, context, "還沒有核准最終的 prompt");
+    await assertBlocked(options, wrongHash, "要重新核准");
+    assert.deepEqual(planComparison(options, approved).blockers, []);
+  }
+  // plan prints the value that the approval needs.
+  const lines: string[] = [];
+  await runCommand(["plan", "--set", "holdout"], {
+    context, env: {}, print: (line) => lines.push(line)});
+  assert.ok(lines.includes("獨立回歸要核准的 sha256：" +
+    approved.approvals.holdout.sha256));
+
+  // The main test never needs this approval.
+  assert.deepEqual(planComparison(main, context).blockers, []);
+
+  // Other settings do not inherit it, even with a finished main round.
+  const low: RunOptions = {...main, reasoning: "low"};
+  seedOtherRound(low, approved);
+  await assertBlocked({...holdout, reasoning: "low"}, approved, "要重新核准");
+});
+
+test("used holdout sentences must be replaced after a change", async () => {
+  const low: RunOptions = {...main, reasoning: "low"};
+  // One trial of one sentence is enough, also when the service fails.
+  for (const [options, used] of [[holdoutTrial, "H01"],
+    [holdout, "H01、H02、H03"]] as const) {
+    const context = newContext();
+    seedRound(context);
+    await start(options, approveHoldout(context, main),
+      fakeApi(() => error(500)));
+    // The same settings can continue.
+    assert.deepEqual(
+      planComparison(holdout, approveHoldout(context, main)).blockers, []);
+
+    seedOtherRound(low, context);
+    const changed = approveHoldout(context, low);
+    for (const again of [holdout, holdoutTrial,
+      {...holdoutTrial, caseIds: ["H04"]}]) {
+      await assertBlocked({...again, reasoning: "low"}, changed,
+        `要換成沒有用過的句子並重新核准：${used}`);
+    }
+
+    // New sentences and a new approval are accepted.
+    const newMarkdown = ["H01", "H02", "H03"].reduce((text, id) =>
+      text.replace(`| ${id} | ${inputOf(id)} |`, `| ${id} | 新しい文${id} |`),
+    casesMarkdown);
+    const replaced = {...context, casesMarkdown: newMarkdown,
+      approvals: approve(newMarkdown)};
+    seedOtherRound(low, replaced);
+    assert.deepEqual(planComparison({...holdout, reasoning: "low"},
+      approveHoldout(replaced, low)).blockers, []);
+  }
+});
+
+test("a holdout use is saved before the request is sent", async () => {
+  const context = newContext();
+  seedRound(context);
+  const path = join(context.resultsDir, "ledger.jsonl");
+  const approved = approveHoldout(context, main);
+  // As in a crash: nothing after the first request is saved. The caller
+  // catches errors thrown by the request, so the text is checked afterwards.
+  let savedBefore = "";
+  await assert.rejects(runComparison(holdoutTrial, approved, {
+    apiKeys: fakeKeys,
+    request: fakeApi(() => {
+      savedBefore ||= readFileSync(path, "utf8");
+      return error(500);
+    }).request,
+    sleep: async () => { throw new Error("crash"); },
+  }), /crash/u);
+  assert.ok(savedBefore.includes("\"input\":\"スイカは安いか\""));
+  const low: RunOptions = {...main, reasoning: "low"};
+  seedOtherRound(low, context);
+  await assertBlocked({...holdoutTrial, reasoning: "low"},
+    approveHoldout(context, low), "H01");
+
+  // A lost or damaged use stops every run instead of counting as unused.
+  const saved = readFileSync(path, "utf8");
+  const settings = /"settingsSha256":"[0-9a-f]{64}",/u;
+  for (const broken of [
+    saved.replace(/,"holdout":\{[^}]*\}/u, ""),
+    saved.replace(/"holdout":\{[^}]*\}/u, "\"holdout\":null"),
+    saved.replace(settings, ""),
+    saved.replace("\"input\":\"スイカは安いか\"", "\"input\":\"\""),
+  ]) {
+    assert.notEqual(broken, saved);
+    writeFileSync(path, broken);
+    for (const options of [main, holdoutTrial]) {
+      assert.throws(() => planComparison(options, approved), LedgerError);
+    }
+  }
+  rmSync(path);
+  assert.throws(() => planComparison(holdoutTrial, approved), LedgerError);
+});
+
+test("nothing counts as used when the budget stops the first request",
+  async () => {
+    const context = newContext();
+    seedRound(context);
+    const path = join(context.resultsDir, "ledger.jsonl");
+    appendFileSync(path,
+      `${JSON.stringify({type: "reserve", id: 831, cost: 10})}\n`);
+    const api = fakeApi();
+    await start(holdout, approveHoldout(context, main), api);
+    assert.equal(api.calls.length, 0);
+    assert.ok(!readFileSync(path, "utf8").includes("holdout"));
+  });
+
+test("only stage 2 may reuse the holdout, with the same prompt", async () => {
+  const context = newContext();
+  seedRound(context);
+  await start(holdoutTrial, approveHoldout(context, main));
+  const second: RunOptions = {...main, stage: 2, reasoning: "low"};
+  const secondTrial: RunOptions = {...second, set: "holdout",
+    caseIds: ["H01"], repeat: 1};
+  seedOtherRound(second, context);
+  await assertBlocked(secondTrial, approveHoldout(context, main),
+    "要重新核准");
+  assert.deepEqual(
+    planComparison(secondTrial, approveHoldout(context, second)).blockers, []);
+
+  const use = {stage: 1, settingsSha256: "a", promptSha256: hashPrompt(),
+    input: "x"};
+  const next = {stage: 2, settingsSha256: "b", promptSha256: hashPrompt()};
+  assert.deepEqual([...findUsedInputs([use], next)], []);
+  // The other way round, or after any change to the prompt.
+  assert.deepEqual([...findUsedInputs([{...use, stage: 2}],
+    {...next, stage: 1})], ["x"]);
+  for (const changed of [hashPrompt("v3"), hashPrompt(undefined, "other"),
+    hashPrompt(undefined, undefined, {})]) {
+    assert.deepEqual([...findUsedInputs([use],
+      {...next, promptSha256: changed})], ["x"]);
+  }
+});
+
 test("the holdout needs a finished main round with the same settings",
   async () => {
-    const holdout: RunOptions = {...main, set: "holdout"};
-    const holdoutTrial = {...holdout, caseIds: ["H01"], repeat: 1};
     const api = fakeApi();
-    const unfinished = newContext();
+    const unfinished = approveHoldout(newContext(), main);
     await assert.rejects(start(holdout, unfinished, api), RunError);
     seedRound(unfinished, 1);
     await assert.rejects(start(holdout, unfinished, api), RunError);
     await assert.rejects(start(holdoutTrial, unfinished, api), RunError);
 
-    const context = newContext();
+    const context = approveHoldout(newContext(), main);
     seedRound(context);
     await assert.rejects(
       start({...holdout, reasoning: "low"}, context, api), RunError);

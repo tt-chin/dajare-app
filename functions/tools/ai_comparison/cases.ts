@@ -77,6 +77,12 @@ export function loadCases(markdown: string): ComparisonCase[] {
     if (seen.has(id)) throw new CaseFileError(`${id} is listed twice`);
     seen.add(id);
   }
+  // A copied sentence would not be an independent test.
+  const inputs = new Set<string>();
+  for (const {id, input} of cases) {
+    if (inputs.has(input)) throw new CaseFileError(`${id} repeats a sentence`);
+    inputs.add(input);
+  }
   for (const id of setById.keys()) {
     if (!seen.has(id)) throw new CaseFileError(`${id} has no sentence`);
   }

@@ -11,5 +11,6 @@
     "claude-sonnet-5-6": {"confirmedOn": null, "sha256": null},
     "gpt-6.1-terra": {"confirmedOn": null, "sha256": null}
   },
+  "holdout": {"confirmedOn": null, "sha256": null},
   "acceptedOverReserved": []
 }

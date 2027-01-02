@@ -25,6 +25,9 @@ export interface Approvals {
   }>;
   // Model ID, prices and where the data is processed.
   models: Record<string, {confirmedOn: Confirmed; sha256: string | null}>;
+  // The final prompt and settings, before the holdout may be sent. Holds the
+  // hash of every setting of the round, so any change needs a new approval.
+  holdout: {confirmedOn: Confirmed; sha256: string | null};
   // Requests that cost more than reserved and whose cause was found. Every
   // other one blocks all further requests.
   acceptedOverReserved: OverReserved[];
@@ -45,7 +48,8 @@ export function readApprovals(text: string): Approvals {
     throw new ApprovalsError("無法讀取");
   }
   const root = fields(value, "最外層",
-    ["uiMerged", "cases", "providers", "models", "acceptedOverReserved"]);
+    ["uiMerged", "cases", "providers", "models", "holdout",
+      "acceptedOverReserved"]);
   const byProvider = fields(root.providers, "providers", [...providers]);
   const models = fields(root.models, "models", Object.keys(prices));
   const accepted = root.acceptedOverReserved;
@@ -67,6 +71,7 @@ export function readApprovals(text: string): Approvals {
     providers: {claude: readProvider("claude"), openai: readProvider("openai")},
     models: Object.fromEntries(Object.entries(models).map(([model, entry]) =>
       [model, hashed(entry, model)])),
+    holdout: hashed(root.holdout, "holdout"),
     acceptedOverReserved: accepted.map((value) => {
       const {request, cost} =
         fields(value, "acceptedOverReserved", ["request", "cost"]);
@@ -112,6 +117,18 @@ export function findBlockers(
       `${model}：模型、價格或處理地區在確認後有修改，要重新確認`);
   }
   return blockers;
+}
+
+// Checked for the holdout only, also for its trials.
+export function findHoldoutBlockers(
+  {holdout}: Approvals,
+  settingsSha256: string,
+): string[] {
+  if (holdout.confirmedOn === null) {
+    return ["獨立回歸：還沒有核准最終的 prompt 與比較設定"];
+  }
+  return holdout.sha256 === settingsSha256 ? [] :
+    ["獨立回歸：prompt、題庫或設定和核准的不同，要重新核准"];
 }
 
 // Both values must match, so a number from another computer's ledger, or one

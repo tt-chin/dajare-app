@@ -26,6 +26,8 @@ export function approve(casesMarkdown: string): Approvals {
         confirmedOn: day, sha256: settings ? modelSha256(settings) : null,
       }];
     })),
+    // The holdout is approved on its own, after the main test.
+    holdout: {confirmedOn: null, sha256: null},
     acceptedOverReserved: [],
   };
 }

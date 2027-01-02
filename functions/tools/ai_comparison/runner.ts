@@ -15,6 +15,7 @@ import {join} from "node:path";
 import {
   BudgetLedger,
   BudgetLimitError,
+  HoldoutUse,
   OverReserved,
   actualCost,
   maxCost,
@@ -26,11 +27,13 @@ import {
   evaluateBackend,
   evaluateModel,
 } from "./evaluate";
+import {findUsedInputs, hashPrompt} from "./holdout";
 import {appendJsonLine, readJsonLines} from "./json_lines";
 import {
   Approvals,
   describeOverReserved,
   findBlockers,
+  findHoldoutBlockers,
   findUnaccepted,
   sha256,
 } from "./preflight";
@@ -112,6 +115,8 @@ export interface ResponseRecord {
 
 export interface RunPlan {
   roundId: string;
+  // Every setting of the round. The approval of the holdout holds this value.
+  settingsSha256: string;
   isTrial: boolean;
   settings: Record<Provider, ModelSettings>;
   calls: ScheduledCall[];
@@ -195,8 +200,12 @@ export function roundFingerprint(
   options: RunOptions,
   casesMarkdown: string,
 ): string {
-  const settings = roundSettings(options, casesMarkdown);
-  return `stage${options.stage}-${sha256(JSON.stringify(settings)).slice(0, 12)}`;
+  const hash = settingsSha256Of(options, casesMarkdown);
+  return `stage${options.stage}-${hash.slice(0, 12)}`;
+}
+
+function settingsSha256Of(options: RunOptions, casesMarkdown: string): string {
+  return sha256(JSON.stringify(roundSettings(options, casesMarkdown)));
 }
 
 // Reads the saved state only. Creates no files and needs no API key.
@@ -289,6 +298,7 @@ function prepare(options: RunOptions, context: RunContext) {
   }
 
   const roundId = roundFingerprint(options, context.casesMarkdown);
+  const settingsSha256 = settingsSha256Of(options, context.casesMarkdown);
   const roundsDir = join(context.resultsDir, "rounds");
   const trialsDir = join(context.resultsDir, "trials");
   const roundDir = join(roundsDir, roundId);
@@ -304,11 +314,22 @@ function prepare(options: RunOptions, context: RunContext) {
     join(context.resultsDir, "ledger.jsonl"),
     resultFiles.reduce((sum, path) => sum + readJsonLines(path).length, 0));
 
+  const holdoutBlockers: string[] = [];
   if (options.set === "holdout") {
     const main = allCases.filter((item) => item.set === "main");
     const done = readFinished(join(roundDir, "main.jsonl"));
     if (buildSchedule(main, fullRepeat).some((call) => !done.has(keyOf(call)))) {
       throw new RunError("要先以相同的設定完成主要測試，才能執行獨立回歸");
+    }
+    holdoutBlockers.push(
+      ...findHoldoutBlockers(context.approvals, settingsSha256));
+    // Any used sentence blocks the whole set, also a trial of another one.
+    const used = findUsedInputs(ledger.holdoutUses,
+      {stage: options.stage, settingsSha256, promptSha256: hashPrompt()});
+    const ids = inSet.filter((item) => used.has(item.input)).map(({id}) => id);
+    if (ids.length > 0) {
+      holdoutBlockers.push("獨立回歸：這些句子已用其他設定測試過，" +
+        `要換成沒有用過的句子並重新核准：${ids.join("、")}`);
     }
   }
   const stageRounds = savedRounds.filter((name) =>
@@ -331,6 +352,7 @@ function prepare(options: RunOptions, context: RunContext) {
 
   const plan: RunPlan = {
     roundId,
+    settingsSha256,
     isTrial,
     settings,
     calls,
@@ -341,6 +363,7 @@ function prepare(options: RunOptions, context: RunContext) {
     usedRequests: ledger.requests,
     blockers: [
       ...findBlockers(context.approvals, context.casesMarkdown, settings),
+      ...holdoutBlockers,
       ...overReserved.map(describeOverReserved),
     ],
     overReserved,
@@ -405,7 +428,13 @@ async function runLocked(
     try {
       outcome = await callWithRetry(
         call, plan.settings[call.provider], ledger, dependencies,
-        `${plan.isTrial ? "trial" : plan.roundId}/${options.set}/${keyOf(call)}`);
+        `${plan.isTrial ? "trial" : plan.roundId}/${options.set}/${keyOf(call)}`,
+        options.set === "main" ? undefined : {
+          stage: options.stage,
+          settingsSha256: plan.settingsSha256,
+          promptSha256: hashPrompt(),
+          input: call.item.input,
+        });
     } catch (error) {
       if (!(error instanceof BudgetLimitError)) throw error;
       stopReason = error.message;
@@ -470,11 +499,12 @@ async function callWithRetry(
   ledger: BudgetLedger,
   {apiKeys, request = fetch, sleep = wait}: RunDependencies,
   purpose: string,
+  holdout?: HoldoutUse,
 ): Promise<CallOutcome> {
   const startedAt = performance.now();
   let cost = 0;
   for (let attempt = 1; ; attempt += 1) {
-    const id = ledger.reserve(maxCostOf(call, settings), purpose);
+    const id = ledger.reserve(maxCostOf(call, settings), purpose, holdout);
     const response = await callProvider(
       call.item.input, settings, apiKeys[call.provider], request);
     const isOverReserved = response.usage !== undefined &&

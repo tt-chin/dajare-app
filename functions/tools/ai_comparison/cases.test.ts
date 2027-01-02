@@ -115,6 +115,8 @@ test("stops when the document is not what it says", () => {
   const broken = {
     "missing row": replaceOnce(`${row}\n`, ""),
     "duplicate row": replaceOnce(row, `${row}\n${row}`),
+    "holdout sentence copied from another set": replaceOnce(
+      rowOf("H01"), rowOf("H01").replace(find("H01").input, find("01").input)),
     "wrong count": replaceOnce("| 83 | 是 |", "| 82 | 是 |"),
     "unknown answer": replaceOnce(row, row.replace("| 是 |", "| たぶん |")),
     "missing answer": replaceOnce(row, row.replace("60～100", "—")),

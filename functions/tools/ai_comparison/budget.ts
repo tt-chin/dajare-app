@@ -82,12 +82,21 @@ export interface OverReserved {
   cost: number;
 }
 
+// Saved together with the request, so neither can be lost without the other.
+export interface HoldoutUse {
+  stage: number;
+  settingsSha256: string;
+  promptSha256: string;
+  input: string;
+}
+
 interface LedgerEntry {
   type: "reserve" | "settle";
   id: number;
   cost: number;
   at: string;
   purpose?: string;
+  holdout?: HoldoutUse;
 }
 
 export class BudgetLedger {
@@ -95,6 +104,8 @@ export class BudgetLedger {
   private readonly settled = new Set<number>();
   // Requests that cost more than reserved, so the estimate cannot be trusted.
   readonly overReserved: OverReserved[] = [];
+  // Every holdout sentence that was sent, with its settings.
+  readonly holdoutUses: HoldoutUse[] = [];
 
   // Every saved result used at least one request, so fewer requests than
   // results mean that the ledger was deleted or replaced by an older copy.
@@ -126,7 +137,7 @@ export class BudgetLedger {
   }
 
   // Call before every request, retries included.
-  reserve(cost: number, purpose: string): number {
+  reserve(cost: number, purpose: string, holdout?: HoldoutUse): number {
     if (this.requests + 1 > maxTotalRequests) {
       throw new BudgetLimitError(`已達請求數上限 ${maxTotalRequests} 次`);
     }
@@ -134,8 +145,9 @@ export class BudgetLedger {
       throw new BudgetLimitError(`下一次呼叫可能超過 ${maxTotalCost} 美元`);
     }
     const id = this.requests + 1;
-    this.append({type: "reserve", id, cost, at: now(), purpose});
+    this.append({type: "reserve", id, cost, at: now(), purpose, holdout});
     this.costs.set(id, cost);
+    if (holdout) this.holdoutUses.push(holdout);
     return id;
   }
 
@@ -165,7 +177,15 @@ export class BudgetLedger {
     }
     if (type === "settle") {
       this.applySettle(id, cost, this.costs.get(id) as number);
-    } else this.costs.set(id, cost);
+      return;
+    }
+    this.costs.set(id, cost);
+    const {purpose, holdout} = entry;
+    if (holdout === undefined && !purpose?.includes("/holdout/")) return;
+    if (!isHoldoutUse(holdout)) {
+      throw new LedgerError("獨立回歸的使用紀錄不完整");
+    }
+    this.holdoutUses.push(holdout);
   }
 
   private applySettle(id: number, cost: number, reserved: number): void {
@@ -177,6 +197,15 @@ export class BudgetLedger {
   private append(entry: LedgerEntry): void {
     appendJsonLine(this.path, entry);
   }
+}
+
+function isHoldoutUse(value: unknown): value is HoldoutUse {
+  const {stage, settingsSha256, promptSha256, input} =
+    (value ?? {}) as Partial<HoldoutUse>;
+  return (stage === 1 || stage === 2) &&
+    [settingsSha256, promptSha256].every((hash) =>
+      typeof hash === "string" && /^[0-9a-f]{64}$/u.test(hash)) &&
+    typeof input === "string" && input !== "";
 }
 
 function now(): string {
