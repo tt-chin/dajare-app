@@ -30,6 +30,14 @@ project=$work/ios/Runner.xcodeproj/project.pbxproj
 sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = $app_id;/PRODUCT_BUNDLE_IDENTIFIER = $perf_id;/" "$project"
 plutil -replace CFBundleDisplayName -string 計測用 "$work/ios/Runner/Info.plist"
 
+# 量測超過手機的自動鎖定時間時，螢幕也要保持開啟。只加在暫存的副本。
+delegate=$work/ios/Runner/AppDelegate.swift
+sed -i '' 's/^\( *\)return super\.application(.*didFinishLaunchingWithOptions.*/\1application.isIdleTimerDisabled = true\
+&/' "$delegate"
+if [[ $(grep -c 'isIdleTimerDisabled = true' "$delegate") != 1 ]]; then
+  echo "無法設定保持螢幕開啟，已停止" >&2; exit 1
+fi
+
 (
   cd "$work"
   flutter build ios --profile --target "tool/$tool.dart" \
