@@ -48,6 +48,84 @@ class FakeOutput implements SoundOutput {
   Iterable<String> get music => events.where((e) => !e.contains('effect'));
 }
 
+/// Fake music, but effects go through the real plugin.
+class _RealEffectOutput extends FakeOutput {
+  final _real = AssetSoundOutput();
+  @override
+  Future<void> playEffect(String asset) => _real.playEffect(asset);
+  @override
+  Future<void> stopEffect() => _real.stopEffect();
+}
+
+class _FakeCache extends AudioCache {
+  @override
+  Future<String> loadPath(String fileName) async => '/$fileName';
+}
+
+/// The phone's side of audioplayers; each test decides when loading finishes.
+class _FakeDevice {
+  final calls = <MethodCall>[];
+  final _events = <String, MockStreamHandlerEventSink>{};
+  bool broken = false;
+
+  /// A method the phone does not answer until the completer finishes.
+  final held = <String, Completer<void>>{};
+
+  static String _id(MethodCall call) =>
+      (call.arguments as Map)['playerId'] as String;
+  List<String> get loading => [
+    for (final call in calls)
+      if (call.method == 'setSourceUrl') _id(call),
+  ];
+  List<String> methods(String player) => [
+    for (final call in calls)
+      if (_id(call) == player) call.method,
+  ];
+  void finishLoading(String player) =>
+      _events[player]?.success({'event': 'audio.onPrepared', 'value': true});
+
+  void install() {
+    final messenger =
+        TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    const players = MethodChannel('xyz.luan/audioplayers');
+    const global = MethodChannel('xyz.luan/audioplayers.global');
+    final cache = AudioCache.instance;
+    AudioCache.instance = _FakeCache();
+    messenger.setMockMethodCallHandler(global, (_) async => null);
+    messenger.setMockStreamHandler(
+      const EventChannel('xyz.luan/audioplayers.global/events'),
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
+    messenger.setMockMethodCallHandler(players, (call) async {
+      calls.add(call);
+      if (call.method == 'create') {
+        final id = _id(call);
+        messenger.setMockStreamHandler(
+          EventChannel('xyz.luan/audioplayers/events/$id'),
+          MockStreamHandler.inline(
+            onListen: (_, sink) {
+              _events[id] = sink;
+            },
+            onCancel: (_) {
+              _events.remove(id);
+            },
+          ),
+        );
+      }
+      await held[call.method]?.future;
+      if (broken && call.method == 'setSourceUrl') {
+        throw PlatformException(code: 'broken');
+      }
+      return null;
+    });
+    addTearDown(() {
+      AudioCache.instance = cache;
+      messenger.setMockMethodCallHandler(global, null);
+      messenger.setMockMethodCallHandler(players, null);
+    });
+  }
+}
+
 const _bgm = 'assets/audio/background.mp3:true';
 const _judging = 'assets/audio/judging.mp3:true';
 const _effect = 'effect assets/audio/result.m4a';
@@ -276,7 +354,6 @@ void main() {
     await sound.background(Object(), true);
     await sound.playResult(Object());
     expect(output.music.last, _bgm);
-    expect(output.events, contains('stop effect')); // Broken player released.
 
     output.fail = true;
     await sound.playJudging(Object());
@@ -374,44 +451,250 @@ void main() {
     expect(output.music.last, _bgm);
   });
 
-  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
-    testWidgets('the real effect player leaves the music alone on $platform', (
+  group('the real effect player', () {
+    late _FakeDevice device;
+    late SoundSettings settings;
+    setUp(() async {
+      device = _FakeDevice()..install();
+      // Shared by all players; a future made inside one test never completes
+      // in the next.
+      await AudioPlayer.global.ensureInitialized();
+      settings = SoundSettings(write: (_) async {});
+      await settings.setEnabled(true);
+    });
+
+    // The ordinary music, with the effect played by the real plugin.
+    (FakeOutput, JudgingSound) create() {
+      final music = _RealEffectOutput();
+      return (music, JudgingSound(output: music, exists: (_) async => true));
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      for (var turn = 0; turn < 3; turn++) {
+        await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    // Leaves the result, so no player outlives its test.
+    Future<void> leave(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox());
+      await settle(tester);
+    }
+
+    Widget page(JudgingSound sound, {Key? key}) => MaterialApp(
+      home: BackgroundMusic(
+        sound: sound,
+        settings: settings,
+        child: key == null
+            ? const SizedBox()
+            : CharacterPerformance(
+                key: key,
+                reaction: CharacterReaction.good,
+                imageKey: const Key('image'),
+                sound: sound,
+                settings: settings,
+              ),
+      ),
+    );
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets('plays over the music on ${platform.name}', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        final (music, sound) = create();
+        await tester.pumpWidget(page(sound, key: const Key('1')));
+        await settle(tester);
+        final player = device.loading.single;
+        device.finishLoading(player);
+        await settle(tester);
+        debugDefaultTargetPlatformOverride = null;
+        expect(device.methods(player), contains('resume'));
+        expect(music.music.last, _bgm);
+        final contexts = device.calls.where(
+          (call) => call.method == 'setAudioContext',
+        );
+        if (platform == TargetPlatform.android) {
+          expect(
+            (contexts.single.arguments as Map)['audioFocus'],
+            AndroidAudioFocus.none.value,
+          );
+        } else {
+          expect(contexts, isEmpty);
+        }
+        await tester.pump(const Duration(seconds: 5));
+        expect(device.methods(player), isNot(contains('dispose')));
+        await leave(tester);
+      });
+    }
+
+    final interruptions =
+        <String, Future<void> Function(WidgetTester, JudgingSound)>{
+          'leaving': (tester, sound) => tester.pumpWidget(page(sound)),
+          'turning sound off': (_, _) => settings.setEnabled(false),
+          'going to the background': (tester, _) async => tester.binding
+              .handleAppLifecycleStateChanged(AppLifecycleState.inactive),
+        };
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      for (final MapEntry(key: name, value: interrupt)
+          in interruptions.entries) {
+        testWidgets(
+          '$name cancels an effect still loading on ${platform.name}',
+          (tester) async {
+            addTearDown(
+              () => tester.binding.handleAppLifecycleStateChanged(
+                AppLifecycleState.resumed,
+              ),
+            );
+            debugDefaultTargetPlatformOverride = platform;
+            final (music, sound) = create();
+            await tester.pumpWidget(page(sound, key: const Key('1')));
+            await settle(tester);
+            final player = device.loading.single;
+
+            await interrupt(tester, sound);
+            await settle(tester);
+            // Before loading ends or times out.
+            expect(device.methods(player), contains('dispose'));
+            expect(music.music.last, name == 'leaving' ? _bgm : 'stop');
+
+            device.finishLoading(player); // Too late.
+            await tester.pump(const Duration(seconds: 5));
+            expect(device.methods(player), isNot(contains('resume')));
+
+            await settings.setEnabled(true);
+            tester.binding.handleAppLifecycleStateChanged(
+              AppLifecycleState.resumed,
+            );
+            await tester.pump(const Duration(seconds: 1));
+            expect(music.music.last, _bgm);
+            expect(
+              device.loading,
+              hasLength(1),
+            ); // The same result never replays.
+
+            await tester.pumpWidget(page(sound, key: const Key('2')));
+            await settle(tester);
+            device.finishLoading(device.loading.last);
+            await settle(tester);
+            expect(device.loading, hasLength(2));
+            expect(device.methods(device.loading.last), contains('resume'));
+            await leave(tester);
+            debugDefaultTargetPlatformOverride = null;
+          },
+        );
+      }
+    }
+
+    testWidgets('an old player that never stops leaves the next one alone', (
       tester,
     ) async {
-      final calls = <MethodCall>[];
-      final messenger = tester.binding.defaultBinaryMessenger;
-      const players = MethodChannel('xyz.luan/audioplayers');
-      const global = MethodChannel('xyz.luan/audioplayers.global');
-      messenger.setMockMethodCallHandler(global, (_) async => null);
-      messenger.setMockMethodCallHandler(players, (call) async {
-        calls.add(call);
-        // Stop here: loading a file is not part of this test.
-        if (call.method.startsWith('setSource')) throw StateError('no file');
-        return null;
-      });
-      addTearDown(() {
-        messenger.setMockMethodCallHandler(global, null);
-        messenger.setMockMethodCallHandler(players, null);
-      });
-      debugDefaultTargetPlatformOverride = platform;
-      unawaited(
-        AssetSoundOutput()
-            .playEffect(JudgingSound.resultAsset)
-            .catchError((_) {}),
-      );
-      await tester.pump(const Duration(milliseconds: 100));
-      debugDefaultTargetPlatformOverride = null;
-      final contexts = calls.where((c) => c.method == 'setAudioContext');
-      if (platform == TargetPlatform.android) {
-        expect(
-          (contexts.single.arguments as Map)['audioFocus'],
-          AndroidAudioFocus.none.value,
-        );
-      } else {
-        expect(contexts, isEmpty);
-      }
+      final (_, sound) = create();
+      await tester.pumpWidget(page(sound, key: const Key('1')));
+      await settle(tester);
+      final stop = device.held['stop'] = Completer<void>();
+      await tester.pumpWidget(page(sound, key: const Key('2')));
+      await settle(tester);
+      expect(device.loading, hasLength(2));
+      final next = device.loading.last;
+      device.finishLoading(next);
+      await settle(tester);
+      expect(device.methods(next), contains('resume'));
+      stop.complete();
+      await leave(tester);
     });
-  }
+
+    testWidgets('leaving before Android is ready never starts loading', (
+      tester,
+    ) async {
+      final context = device.held['setAudioContext'] = Completer<void>();
+      final (_, sound) = create();
+      await tester.pumpWidget(page(sound, key: const Key('1')));
+      await settle(tester);
+      expect(device.calls.last.method, 'setAudioContext');
+      await tester.pumpWidget(page(sound));
+      await settle(tester);
+      context.complete();
+      await settle(tester);
+      expect(device.loading, isEmpty);
+      await leave(tester);
+    });
+
+    testWidgets('a slow asset check does not start the effect late', (
+      tester,
+    ) async {
+      final check = Completer<bool>();
+      final sound = JudgingSound(
+        output: _RealEffectOutput(),
+        exists: (asset) async =>
+            asset == JudgingSound.resultAsset ? check.future : true,
+      );
+      await tester.pumpWidget(page(sound, key: const Key('1')));
+      await settle(tester);
+      await tester.pump(AssetSoundOutput.effectTimeout);
+      check.complete(true);
+      await settle(tester);
+      expect(device.calls, isEmpty);
+      await leave(tester);
+    });
+
+    testWidgets('an old effect that finishes late leaves the next one alone', (
+      tester,
+    ) async {
+      final (_, sound) = create();
+      await tester.pumpWidget(page(sound, key: const Key('1')));
+      await settle(tester);
+      await tester.pumpWidget(page(sound, key: const Key('2')));
+      await settle(tester);
+      final [old, next] = device.loading;
+      device.finishLoading(next);
+      await settle(tester);
+      device.finishLoading(old);
+      await tester.pump(const Duration(seconds: 5));
+      expect(device.methods(old), isNot(contains('resume')));
+      expect(device.methods(next).where((m) => m == 'resume'), hasLength(1));
+      expect(device.methods(next), isNot(contains('dispose')));
+      await leave(tester);
+    });
+
+    testWidgets('an effect that never loads is given up; the next one plays', (
+      tester,
+    ) async {
+      final (music, sound) = create();
+      await tester.pumpWidget(page(sound, key: const Key('1')));
+      await settle(tester);
+      final stuck = device.loading.single;
+      expect(music.music.last, _bgm);
+      await tester.pump(AssetSoundOutput.effectTimeout);
+      await settle(tester);
+      expect(device.methods(stuck), contains('dispose'));
+      device.finishLoading(stuck);
+      await settle(tester);
+      expect(device.methods(stuck), isNot(contains('resume')));
+      expect(music.music.last, _bgm);
+
+      await tester.pumpWidget(page(sound, key: const Key('2')));
+      await settle(tester);
+      final next = device.loading.last;
+      device.finishLoading(next);
+      await settle(tester);
+      expect(next, isNot(stuck));
+      expect(device.methods(next), contains('resume'));
+      await leave(tester);
+    });
+
+    testWidgets('a broken effect is released', (tester) async {
+      device.broken = true;
+      final (music, sound) = create();
+      await tester.pumpWidget(page(sound, key: const Key('1')));
+      await settle(tester);
+      // The plugin keeps waiting after this error, so the time limit ends it.
+      await tester.pump(AssetSoundOutput.effectTimeout);
+      await settle(tester);
+      expect(device.methods(device.loading.single), contains('dispose'));
+      expect(music.music.last, _bgm);
+      await leave(tester);
+    });
+  });
 
   testWidgets('every reaction plays the same effect exactly once', (
     tester,
