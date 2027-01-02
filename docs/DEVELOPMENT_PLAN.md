@@ -109,12 +109,12 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 ## Task 20 審查決定（PR #13）
 - code owner 於 2027-01-01 核准今日のお題、ダジャレ図鑑、せってい與首次選角色的新設計，實作提案保留在 PR #13。
 - 維持原本的順序：#12 合併 → Task 18 → Task 19 → #13 改以 `master` 為基底並整合。之後的順序依「上架準備」更新。
-- 審查的 P2 已修正並補測試：標題列加深，標題與返回圖示的對比達 4.5:1 以上（`56770ea`）；図鑑分數改放在深粉色底上，對比約 6.5:1（`b65a323`）。受卡片寬度限制，`100点` 在 3 倍文字時無法完整放大到 3 倍。
+- 審查的 P2 已修正並補測試：標題列加深，標題與返回圖示的對比達 4.5:1 以上（`61550bb`）；図鑑分數改放在深粉色底上，對比約 6.5:1（`a4093f1`）。受卡片寬度限制，`100点` 在 3 倍文字時無法完整放大到 3 倍。
 - 図鑑正式採用左右滑動版，不提供清單切換；追加排序功能，規格見 `UI_UX_SPEC.md` 的 Collection。
 - code owner 決定只有次要操作採用圓形粉餅按鈕，図鑑的排序選單使用一般清單。主要按鈕改為玫瑰粉邊框、黃色粉面的短膠囊。規格見 `UI_UX_SPEC.md`。
 - 図鑑日期採用日曆標籤；返回按鈕採用粉餅造型的房子圖示；不採用下拉返回。
 - 完成上述項目後凍結 UI 範圍，其他新想法另列待辦，不再加入 Task 20。
-- 實機：三個畫面的外觀與図鑑捲動已在 iPhone 13 mini 確認；図鑑 100 筆、大字排版、減少動態效果、背景行為與保存失敗等項目尚未確認，可併入 Task 21。
+- 實機：三個畫面的外觀與図鑑捲動已在 iPhone 13 mini 確認；図鑑 100 筆、大字排版、背景行為與保存失敗等項目尚未確認，可併入 Task 21。
 
 ## Task 21 待確認風險
 - 部分 Android 13 以上裝置，語音套件查詢語言時可能沒有回應，畫面會停在「準備中」。這是依套件原始碼判斷的既有風險，尚未在實機重現，也尚未修正；待 Android 驗證時確認。
@@ -122,9 +122,9 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 
 ## Task 20 進度
 - 設計已核准。比 Task 18、19 先進行，是順序上的例外。
-- #12、#16（Task 18）、#18（Task 19）與 #17 都已合併；#13 已於 2027-01-02 整合最新的 `master`，等待審查。
+- #12、#16（Task 18）、#18（Task 19）與 #17 都已合併；#13 已於 2027-01-02 整合最新的 `master`，等待審查。整合版（`b74e4a8`，release build）已在 iPhone 13 mini 確認判定流程、結果畫面的房子按鈕與次要畫面正常；`flutter analyze` 無問題，`flutter test` 233 個通過。
 - 整合時，結果畫面改用 `MagicScaffold`，左上角也使用房子返回按鈕；待 code owner 在 PR #13 確認。
-- 圓形粉餅按鈕已實作（`lib/widgets/powder_button.dart`），測試在 `test/powder_button_test.dart`。變身鏡的四角版面在 `HomeScreen` 的 `_MirrorStage`；Task 19 修改變身鏡時要一起確認。code owner 已審查粉餅按鈕的程式並通過。
+- 圓形粉餅按鈕已實作（`lib/widgets/powder_button.dart`），測試在 `test/powder_button_test.dart`。變身鏡的四角版面在 `HomeScreen` 的 `_MirrorStage`。Task 19 整合後已一起確認。code owner 已審查粉餅按鈕的程式並通過。
 - 短膠囊主要按鈕已實作（`lib/widgets/primary_action_button.dart`），各畫面共用，測試在 `test/primary_button_screens_test.dart`。
 - 図鑑的日曆標籤（`collection_screen.dart` 的 `_DateTag`）與房子返回按鈕（`MagicScaffold`）已實作，測試在 `test/collection_date_test.dart`、`test/back_button_test.dart`。
 - 図鑑排序已實作（`collection_screen.dart` 的 `_CollectionSort`），測試在 `test/collection_sort_test.dart`；只在本機排序，不改 Firestore 查詢。`flutter analyze` 無問題，`flutter test` 196 個通過（2027-01-01）。
