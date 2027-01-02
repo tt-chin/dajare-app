@@ -8,6 +8,7 @@ import {join} from "node:path";
 import {maxTotalCost, maxTotalRequests} from "./budget";
 import {ComparisonCase} from "./cases";
 import {RawJudgement} from "./evaluate";
+import {describeOverReserved} from "./preflight";
 import {Provider, providers} from "./providers";
 import {
   Answers,
@@ -92,7 +93,10 @@ export function createReport(round: Round): ModelReport[] {
   const entries = entriesOf(round);
   return providers.map((provider) => createModelReport(
     provider, entries.filter(({record}) => record.provider === provider),
-    answers, round.set === "main"));
+    answers, round.set === "main"))
+    // The costs and the budget cannot be trusted until the cause is known.
+    .map((report) => round.progress.overReserved.length > 0 &&
+      report.status === "pass" ? {...report, status: "incomplete"} : report);
 }
 
 function entriesOf(round: Round): Entry[] {
@@ -362,9 +366,13 @@ function ratingCriterion(
       note: `${note}，原因是另一個模型可用的回應太少`,
     };
   }
+  // A first score of 1 is never a pass, whatever the second reviewer says.
+  const possible = sample.filter(({record}) =>
+    typeof results.get(record) === "string" &&
+    answers.comments.get(responseKey(record))?.[name] !== "1").length;
   return open.length === 0 ? criterion : {
     ...criterion,
-    status: canReach(90, criterion.passed + open.length, sample.length),
+    status: canReach(90, criterion.passed + possible, sample.length),
     note: [...new Set(open)].map((reason) =>
       `${reason} ${open.filter((value) => value === reason).length} 則`)
       .join("；"),
@@ -602,6 +610,10 @@ function formatSpending({progress}: Round): string[] {
   return [
     `全部輪次與試跑累計：${progress.usedCost.toFixed(4)}／${maxTotalCost} 美元，` +
       `${progress.usedRequests}／${maxTotalRequests} 次請求。`,
+    ...(progress.overReserved.length === 0 ? [] : [
+      "", "**費用有問題，確認原因前不會判斷為通過，也不能再呼叫 API：**", "",
+      ...progress.overReserved.map((item) => `- ${describeOverReserved(item)}`),
+    ]),
   ];
 }
 

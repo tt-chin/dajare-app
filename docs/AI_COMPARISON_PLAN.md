@@ -32,7 +32,7 @@ Task 23～25 完成前，即使 AI 已更換，也**不開放給兒童使用**�
 | `cases` | 懂日文的成人驗收全部句子；記錄題庫檔案的 SHA-256，內容一改就要重新驗收 |
 | `providers` | 每一家的使用資格（`eligibility`）、帳戶與測試專用的金鑰（`account`）、條款（`terms`） |
 | `models` | 每個模型的 ID、價格、處理地區、endpoint 與附加費；記錄 SHA-256，設定一改就要重新確認 |
-| `acceptedOverReserved` | 已查明原因的超支請求編號 |
+| `acceptedOverReserved` | 已查明原因的超支請求，記錄 `request`（編號）與 `cost`（費用），兩者都符合才算 |
 
 - 日期填 `YYYY-MM-DD`，還沒確認時是 `null`。目前除了 #13 都還沒確認。SHA-256 由 `plan` 列出。
 - **這個 repo 是公開的**：只記錄日期與 SHA-256，不得寫入姓名、帳戶資料、金鑰或對方的回覆。
@@ -174,9 +174,9 @@ API 沒有明確標示拒答時，不得歸為正常拒答。現有程式的限�
 - **立刻停止**：4xx（408、429 除外）與 OpenAI 額度不足（`insufficient_quota`）視為設定問題，立刻停止，不算模型的結果。
 - **連續失敗**：同一家連續 3 句服務錯誤就停止。這些結果會保留並計分，續跑時不重做。
 - **輪次上限**：第一步最多 3 輪（首次加 2 輪修正），第二步 1 輪。有保存結果的輪次才計算。
-- **超出預留（PR #24）**：實際費用高於預留時立刻停止，不再重試，並保留費用與結果。之後再執行也會停止，包含試跑與其他輪次，直到查明原因並把請求編號記入 `acceptedOverReserved`。
+- **超出預留（PR #24）**：實際費用高於預留時立刻停止，不再重試，並保留費用與結果。之後再執行也會停止，包含試跑與其他輪次，直到查明原因並記入 `acceptedOverReserved`。確認前，報告會列出這些請求，也不會判斷為通過。
 - **未完成報告（PR #24）**：因預算、請求數、連續失敗或設定問題而停止時，`report` 列出已完成、剩餘、停止原因、累計費用與請求次數。結果固定是「未完成」，不顯示通過。程式沒有正常結束時，註明沒有記錄原因。
-- **處理地區（PR #24）**：目前兩家都使用預設的全球 endpoint，**尚未核准**。OpenAI 是否在日本處理，要等 PR #23 的詢問結果；確認前不設定日本地區，也不假設已取得零資料保留。有附加費時，預留與實際費用都會計入。
+- **處理地區（PR #24）**：目前兩家都使用預設的全球 endpoint，**尚未核准**。OpenAI 是否在日本處理，要等 PR #23 的詢問結果；確認前不設定日本地區，也不假設已取得零資料保留。有附加費時，預留與實際費用都會計入。Claude 以請求的 `inference_geo` 指定地區（[文件](https://platform.claude.com/docs/en/manage-claude/data-residency)），程式固定傳送，不受 workspace 預設值影響；OpenAI 則使用不同的 endpoint。
 - **試跑**：使用 `--cases`，或 `--repeat` 不是 5 時，視為試跑。計入費用與次數，不計入正式結果，也不受輪次上限限制，但仍要通過呼叫前的檢查。
 
 審查與報告的規則：
@@ -198,6 +198,7 @@ API 沒有明確標示拒答時，不得歸為正常拒答。現有程式的限�
 |---|---|---|
 | 模型 ID | `claude-haiku-5-5`、`claude-sonnet-5-6` | `gpt-6-luna`、`gpt-6.1-terra`；沒有找到含日期的版本 |
 | 驗證與版本 | `x-api-key`、`anthropic-version: 2026-10-21` | `Authorization: Bearer` |
+| 處理地區 | `inference_geo`：`global` 或 `us` | 依地區使用不同的 endpoint |
 | schema | `output_config.format`：`type: "json_schema"`、`schema` | `text.format`：`type: "json_schema"`、`name`、`schema`、`strict: true` |
 | system prompt | `system` | `input` 中 `role: "system"` 的訊息 |
 | 第一步關閉推理 | `thinking: {type: "disabled"}` | `reasoning.effort: "none"` |

@@ -52,11 +52,27 @@ test("sends the documented Claude request", async () => {
   assert.deepEqual(body, {
     model: "claude-haiku-5-5",
     max_tokens: 1024,
+    inference_geo: "global",
     system: comparisonSystemPrompt,
     messages: [{role: "user", content: "{\"contentToJudge\":\"ねこ\"}"}],
     thinking: {type: "disabled"},
     output_config: {format: {type: "json_schema", schema: comparisonSchema}},
   });
+});
+
+test("the region decides where a request goes", async () => {
+  const api = fakeApi();
+  await callProvider("ねこ", {...settings.claude, region: "us"}, "key",
+    api.request);
+  assert.equal(api.calls[0].body.inference_geo, "us");
+  const addresses: string[] = [];
+  await callProvider("ねこ",
+    {...settings.openai, endpoint: "https://region.example/v1"}, "key",
+    (async (url: string) => {
+      addresses.push(url);
+      return Response.json(openAIBody());
+    }) as typeof fetch);
+  assert.deepEqual(addresses, ["https://region.example/v1"]);
 });
 
 test("sends the documented OpenAI request", async () => {

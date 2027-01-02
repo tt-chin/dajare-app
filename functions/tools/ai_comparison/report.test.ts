@@ -307,8 +307,9 @@ test("36 of 40 comments need 2 points, for each item separately", () => {
     fillSheet(round, "comments.csv", (row) => ({
       ...goodRatings, 孩子看得懂: "2", ...(isLow(row) ? {[column]: "1"} : {}),
     }));
+    // Five first scores of 1 already decide it, without the second reviewer.
     assert.equal(find(claudeReport(round), `評語：${column}`).status,
-      "incomplete");
+      low > 4 ? "fail" : "incomplete");
     exportSecondReview(round);
     fillSheet(round, "comments-second.csv", () => ({
       ...goodRatings, [column]: "1",
@@ -399,6 +400,19 @@ test("open answers that cannot reach the limit are a failure", () => {
   };
   assert.equal(openRatings(4), "incomplete");
   assert.equal(openRatings(5), "fail");
+
+  // Before the second review: a first score of 1 cannot become a pass.
+  const firstOnly = (low: number) => {
+    const round = reviewed();
+    const ids = buildSheets(round).comments.rows.filter(({responses}) =>
+      responses[0].startsWith("claude")).map(({id}) => id).slice(0, low);
+    fillSheet(round, "comments.csv", (row) =>
+      ids.includes(row["審查編號"]) ? {日文自然: "1"} : {});
+    return find(claudeReport(round), "評語：日文自然");
+  };
+  assert.equal(firstOnly(4).status, "incomplete");
+  assert.equal(firstOnly(5).status, "fail");
+  assert.ok(firstOnly(5).note?.includes("等待第二位複核 5 則"));
 });
 
 test("lists the word rate with missed sentences", () => {
@@ -542,6 +556,22 @@ test("an unfinished round has numbers but never a pass or fail", () => {
   assert.ok(empty.includes("停止原因：沒有記錄"));
   assert.ok(empty.includes("| gpt-6-luna | 未完成 | 0 次 | 415 次 |"));
   assert.ok(!/undefined|NaN/u.test(empty + text));
+});
+
+test("a request over its reserved cost is shown and is not a pass", () => {
+  const round = reviewed();
+  assert.equal(claudeReport(round).status, "pass");
+  const over: Round = {...round, progress: {...round.progress,
+    overReserved: [{request: 830, cost: 0.5}]}};
+  const reports = createReport(over);
+  assert.deepEqual(reports.map(({status}) => status),
+    ["incomplete", "incomplete"]);
+  const unfinished = {...over, progress: {...over.progress,
+    remaining: buildSchedule(round.cases, 5).slice(-1)}};
+  for (const text of [formatReport(over, reports),
+    formatUnfinishedReport(unfinished)]) {
+    assert.ok(text.includes("第 830 次請求的實際費用（0.5 美元）高於預留"));
+  }
 });
 
 test("the report separates the API time from the total time", () => {

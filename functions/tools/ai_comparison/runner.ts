@@ -12,7 +12,13 @@ import {
 } from "node:fs";
 import {join} from "node:path";
 
-import {BudgetLedger, BudgetLimitError, actualCost, maxCost} from "./budget";
+import {
+  BudgetLedger,
+  BudgetLimitError,
+  OverReserved,
+  actualCost,
+  maxCost,
+} from "./budget";
 import {ComparisonCase, loadCases} from "./cases";
 import {
   BackendEvaluation,
@@ -21,7 +27,13 @@ import {
   evaluateModel,
 } from "./evaluate";
 import {appendJsonLine, readJsonLines} from "./json_lines";
-import {Approvals, findBlockers, sha256} from "./preflight";
+import {
+  Approvals,
+  describeOverReserved,
+  findBlockers,
+  findUnaccepted,
+  sha256,
+} from "./preflight";
 import {
   ModelSettings,
   ProcessingSettings,
@@ -110,6 +122,8 @@ export interface RunPlan {
   usedRequests: number;
   // What must be confirmed or fixed before any request.
   blockers: string[];
+  // Requests over their reserved cost, without a known cause.
+  overReserved: OverReserved[];
 }
 
 export interface RunResult {
@@ -209,6 +223,7 @@ export interface RoundProgress {
   // crashed.
   stopReason?: string;
   // Every round and trial together.
+  overReserved: OverReserved[];
   usedCost: number;
   usedRequests: number;
 }
@@ -252,6 +267,7 @@ export function readRound(
       },
       remaining: plan.remaining,
       stopReason: status?.stopReason,
+      overReserved: plan.overReserved,
       usedCost: plan.usedCost,
       usedRequests: plan.usedRequests,
     },
@@ -310,6 +326,9 @@ function prepare(options: RunOptions, context: RunContext) {
   const remaining = calls.filter((call) => !done.has(keyOf(call)));
   const settings = settingsFor(options.stage, options.reasoning);
 
+  const overReserved =
+    findUnaccepted(context.approvals, ledger.overReserved);
+
   const plan: RunPlan = {
     roundId,
     isTrial,
@@ -322,10 +341,9 @@ function prepare(options: RunOptions, context: RunContext) {
     usedRequests: ledger.requests,
     blockers: [
       ...findBlockers(context.approvals, context.casesMarkdown, settings),
-      ...ledger.overReserved
-        .filter((id) => !context.approvals.acceptedOverReserved.includes(id))
-        .map((id) => `第 ${id} 次請求的實際費用高於預留，還沒有確認原因`),
+      ...overReserved.map(describeOverReserved),
     ],
+    overReserved,
   };
   return {plan, ledger, roundDir, trialsDir, resultsPath};
 }
@@ -395,9 +413,12 @@ async function runLocked(
     }
 
     const {response} = outcome;
-    if (isSetupError(response)) {
-      stopReason = `${call.provider} 拒絕了請求，請檢查設定、金鑰或額度` +
-        `（${response.httpStatus} ${response.errorCode}）`;
+    // Money was spent above the reservation, so that result is always kept.
+    if (isSetupError(response) && !outcome.isOverReserved) {
+      const code = [response.httpStatus, response.errorCode]
+        .filter((value) => value !== undefined).join(" ");
+      stopReason =
+        `${call.provider} 拒絕了請求，請檢查設定、金鑰或額度（${code}）`;
       break;
     }
 

@@ -89,6 +89,7 @@ export function createRound(
     progress: {
       models: {claude: "claude-haiku-5-5", openai: "gpt-6-luna"},
       remaining: [],
+      overReserved: [],
       usedCost: 0.083,
       usedRequests: 830,
     },

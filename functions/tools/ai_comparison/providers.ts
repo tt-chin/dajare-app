@@ -9,7 +9,8 @@ export type Provider = "claude" | "openai";
 export type Stage = 1 | 2;
 export type Reasoning = "none" | "low";
 
-// Where a provider processes the text.
+// Where a provider processes the text. Claude takes the region as a request
+// parameter ("global" or "us"). OpenAI uses another address for each region.
 export interface ProcessingSettings {
   region: string;
   endpoint: string;
@@ -139,6 +140,8 @@ export function buildRequestBody(
     return JSON.stringify({
       model,
       max_tokens: maxOutputTokens,
+      // Always sent, so a default of the workspace cannot change it.
+      inference_geo: settings.region,
       system: comparisonSystemPrompt,
       messages: [{role: "user", content: input}],
       ...(reasoning === "none" ?

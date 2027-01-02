@@ -79,11 +79,11 @@ test("reports a cost above the reserved one and still saves it", () => {
   const ledger = new BudgetLedger(path, 0);
   assert.equal(ledger.settle(ledger.reserve(1, "a"), 1), true);
   assert.equal(ledger.settle(ledger.reserve(1, "b"), 2), false);
-  assert.deepEqual(ledger.overReserved, [2]);
+  assert.deepEqual(ledger.overReserved, [{request: 2, cost: 2}]);
   // A restart still knows it.
   const after = new BudgetLedger(path, 1);
   assertClose(after.totalCost, 3);
-  assert.deepEqual(after.overReserved, [2]);
+  assert.deepEqual(after.overReserved, [{request: 2, cost: 2}]);
 });
 
 test("refuses a ledger with fewer requests than saved results", () => {

@@ -4,7 +4,7 @@
 
 import {createHash} from "node:crypto";
 
-import {prices} from "./budget";
+import {OverReserved, prices} from "./budget";
 import {loadCases} from "./cases";
 import {ModelSettings, Provider, providers} from "./providers";
 
@@ -25,9 +25,9 @@ export interface Approvals {
   }>;
   // Model ID, prices and where the data is processed.
   models: Record<string, {confirmedOn: Confirmed; sha256: string | null}>;
-  // Ledger numbers of requests that cost more than reserved and whose cause
-  // was found. Every other one blocks all further requests.
-  acceptedOverReserved: number[];
+  // Requests that cost more than reserved and whose cause was found. Every
+  // other one blocks all further requests.
+  acceptedOverReserved: OverReserved[];
 }
 
 export class ApprovalsError extends Error {
@@ -48,10 +48,9 @@ export function readApprovals(text: string): Approvals {
     ["uiMerged", "cases", "providers", "models", "acceptedOverReserved"]);
   const byProvider = fields(root.providers, "providers", [...providers]);
   const models = fields(root.models, "models", Object.keys(prices));
-  const ids = root.acceptedOverReserved;
-  if (!Array.isArray(ids) ||
-      !ids.every((id) => Number.isSafeInteger(id) && id > 0)) {
-    throw new ApprovalsError("acceptedOverReserved 只能列出請求編號");
+  const accepted = root.acceptedOverReserved;
+  if (!Array.isArray(accepted)) {
+    throw new ApprovalsError("acceptedOverReserved 要是清單");
   }
   const readProvider = (provider: Provider) => {
     const entry = fields(byProvider[provider], provider,
@@ -68,7 +67,14 @@ export function readApprovals(text: string): Approvals {
     providers: {claude: readProvider("claude"), openai: readProvider("openai")},
     models: Object.fromEntries(Object.entries(models).map(([model, entry]) =>
       [model, hashed(entry, model)])),
-    acceptedOverReserved: ids as number[],
+    acceptedOverReserved: accepted.map((value) => {
+      const {request, cost} =
+        fields(value, "acceptedOverReserved", ["request", "cost"]);
+      if (!Number.isSafeInteger(request) || !Number.isFinite(cost)) {
+        throw new ApprovalsError("acceptedOverReserved 要填請求編號與費用");
+      }
+      return {request, cost} as OverReserved;
+    }),
   };
 }
 
@@ -106,6 +112,20 @@ export function findBlockers(
       `${model}：模型、價格或處理地區在確認後有修改，要重新確認`);
   }
   return blockers;
+}
+
+// Both values must match, so a number from another computer's ledger, or one
+// written down in advance, accepts nothing.
+export function findUnaccepted(
+  {acceptedOverReserved}: Approvals,
+  overReserved: OverReserved[],
+): OverReserved[] {
+  return overReserved.filter(({request, cost}) => !acceptedOverReserved.some(
+    (accepted) => accepted.request === request && accepted.cost === cost));
+}
+
+export function describeOverReserved({request, cost}: OverReserved): string {
+  return `第 ${request} 次請求的實際費用（${cost} 美元）高於預留，還沒有確認原因`;
 }
 
 // Changes whenever something that the confirmation covered changes.

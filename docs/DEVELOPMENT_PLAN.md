@@ -135,19 +135,19 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 - 實機驗證（2027-01-01，iPhone 13 mini，release build `33a0b54`）：主要與次要按鈕、鍵盤、語音、返回後保留輸入、図鑑的日期與排序及滑動、標題列與分數、「減少動態效果」均正常。其餘項目見上方「Task 20 審查決定」。
 
 ## Task 22 進度
-- 計畫與測試句子已合併（PR #21）。測試程式在 `feat/task-22-comparison-tool` 分三段實作，三段都已完成。尚未開實作 PR，也沒有呼叫任何 AI。
-  1. 讀取句子與兩層結果分類：已完成（`4b5e1c0`）。`cases.ts`、`evaluate.ts`、獨立的 TypeScript 設定，以及版本控制與部署的排除。
-  2. 呼叫與費用：已完成（`3e5ddb2`）。`providers.ts`、`budget.ts`、`runner.ts`，以及 `plan`、`run` 指令。只以假回應測試，兩家是否接受請求要等試跑確認。
-  3. 審查與報告：已完成（`d4e7c3e`）。`review.ts`、`report.ts`、`csv.ts`，以及 `review`、`report` 指令。
-- 下一步：開實作 PR，由 code owner 審查。
-- 補充規則與兩家的 API 格式見 `AI_COMPARISON_PLAN.md` 的「測試程式的設計」。
-- 測試方式（在 `functions/` 執行，先 `npm ci`）：`npx tsc -p tools/ai_comparison && node --test ai-comparison-build/tools/ai_comparison/*.test.js`。目前 95 個通過，既有的 functions 測試 47 個通過。
-- 尚未確認：以 Firebase CLI 實際打包，確認部署內容不包含測試程式；目前只依 firebase-tools 的原始碼確認排除規則。
-- 尚未確認：以 Excel 等試算表實際開啟與儲存審查表；目前只以程式模擬。
-- 查看次數與費用（不需要金鑰，也不呼叫 API）：編譯後在 `functions/` 執行 `node ai-comparison-build/tools/ai_comparison/main.js plan`。第一步 830 次的最高可能費用約 0.84 美元，不含重試。
-- 待 code owner 在實作 PR 決定：補充規則，以及 prompt 與後端檢查的矛盾（見 `AI_COMPARISON_PLAN.md`）。
-- 呼叫 API 前仍需完成：上述決定、#13 合併、懂日文的成人檢查句子、帳戶與金鑰，以及使用資格（PR #23）。
-- `npm ci` 回報既有套件有 18 個已知漏洞（3 個 critical），尚未評估是否影響正式後端，也未處理。
+- 計畫與測試句子已合併（PR #21）。測試程式在 PR #24 審查，code owner 於 2027-01-02 核准方向並要求修正。
+- **已依審查修正**：v2 prompt、題庫建議、未完成報告、超出預留立即停止、呼叫前的檢查、處理地區與附加費、複核意見不同的處理，以及分開記錄回應時間。規則見 `AI_COMPARISON_PLAN.md` 的「測試程式的設計」。
+- **已驗證（只用假資料）**：
+  - Node 22.24.0：比較工具測試 108 個、既有的 functions 測試 47 個，全部通過。
+  - 以 firebase-tools 16.0.1 的打包功能在本機產生部署檔並檢查，不包含測試程式、編譯輸出、測試結果與 `*.local` 金鑰檔。沒有實際部署。
+- **尚未驗證**：
+  - 真實 API 是否接受請求、實際的用量與費用。還沒有呼叫任何 AI，也沒有產生費用。
+  - 以 Excel 開啟並存檔審查表後能否正確讀回。UTF-8、公式防護與讀回目前只以程式模擬。
+- **呼叫 API 前仍需完成**（程式會檢查 `approvals.json`，試跑也一樣）：懂日文的成人正式驗收題庫（包含 #40、#41、#45、#82）、兩家的使用資格、帳戶與測試專用的金鑰、條款，以及模型、價格與處理地區。
+- **人工審查前仍需完成**：指定第二位懂日文的成人複核者。
+- 測試方式（在 `functions/` 執行，先 `npm ci`）：`npx tsc -p tools/ai_comparison && node --test ai-comparison-build/tools/ai_comparison/*.test.js`。
+- 查看次數、費用與還缺少的確認（不需要金鑰，也不呼叫 API）：編譯後在 `functions/` 執行 `node ai-comparison-build/tools/ai_comparison/main.js plan`。第一步 830 次的最高可能費用約 0.86 美元，不含重試。
+- functions 套件的 18 個已知漏洞已在 PR #25 修正。
 
 ## 首次上架後的待辦
 - 換裝與衣櫃（PR #14）：code owner 於 2027-01-01 核准方向，首次上架（Task 15）後另立新任務，上架前不實作。兩套服裝的 `normal` 試作圖已核准設計方向（PR #19，2027-01-02）；正式素材尚未製作，會先分層，再以程式輔助完成。決定與規則見 `CLOSET_PROPOSAL.md`。

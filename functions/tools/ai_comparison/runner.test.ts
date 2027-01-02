@@ -13,11 +13,11 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
 
-import {LedgerError, maxCost} from "./budget";
+import {LedgerError, maxCost, prices} from "./budget";
 import {acceptCases, approve, claudeBody, fakeApi, fakeKeys}
   from "./fake_api";
 import {apiKeyNames, runCommand} from "./main";
-import {readApprovals} from "./preflight";
+import {modelSha256, readApprovals} from "./preflight";
 import {settingsFor} from "./providers";
 import {formatUnfinishedReport} from "./report";
 import {
@@ -294,11 +294,59 @@ test("a cost above the reservation also ends the retries", async () => {
   assert.ok(readRound(main, context).progress.stopReason?.includes("預留"));
 
   // Only after a person found the cause and wrote down the number.
-  const accepted = {...context, approvals: {
-    ...context.approvals, acceptedOverReserved: [api.calls.length],
-  }};
+  const [overCall] = planComparison(main, context).overReserved;
+  assert.equal(overCall.request, api.calls.length);
+  const accept = (cost: number) => ({...context, approvals: {
+    ...context.approvals,
+    acceptedOverReserved: [{request: overCall.request, cost}],
+  }});
+  // The number alone is not enough: it could be from another ledger.
+  await assert.rejects(start(trial, accept(0), again), RunError);
+  const accepted = accept(overCall.cost);
   assert.equal((await start(trial, accepted, again)).completed, 2);
 });
+
+test("a refused request above its reservation is kept too", async () => {
+  const context = newContext();
+  const api = fakeApi(({provider}) => provider === "openai" ? Response.json({
+    status: "failed", error: {code: "insufficient_quota"}, output: [],
+    usage: {input_tokens: 900_000, output_tokens: 1},
+  }) : undefined);
+  const result = await start(main, context, api);
+  assert.ok(result.stopReason?.includes("預留"));
+  assert.equal(readRecords(roundFile(context, "main.jsonl")).at(-1)?.errorCode,
+    "insufficient_quota");
+
+  // A later block is listed although the old stop reason stays.
+  const other = newContext();
+  await start(main, other, fakeApi(() => error(401)));
+  await start(trial, other, fakeApi(() => Response.json(claudeBody({
+    usage: {input_tokens: 900_000, output_tokens: 1},
+  }))));
+  const text = formatUnfinishedReport(readRound(main, other));
+  assert.ok(text.includes("（401 some_error）"));
+  assert.ok(text.includes("第 2 次請求的實際費用"));
+});
+
+test("a changed model, price, region, address or fee needs a new approval",
+  () => {
+    const {claude} = settingsFor(1, "none");
+    const before = modelSha256(claude);
+    for (const changed of [
+      {model: "claude-sonnet-5-6"}, {region: "us"},
+      {endpoint: "https://example.com"}, {surchargePercent: 10},
+    ]) {
+      assert.notEqual(modelSha256({...claude, ...changed}), before);
+    }
+    const price = prices[claude.model];
+    try {
+      prices[claude.model] = {...price, output: price.output + 0.1};
+      assert.notEqual(modelSha256(claude), before);
+    } finally {
+      prices[claude.model] = price;
+    }
+    assert.equal(modelSha256(claude), before);
+  });
 
 test("a retry that would pass the budget limit is not sent", async () => {
   const context = newContext();
@@ -419,6 +467,7 @@ test("the approvals in the repository cannot start a request yet", async () => {
     text.replace("{", "{\"name\": \"x\","),
     text.replace("\"sha256\": null", "\"sha256\": \"abc\""),
     text.replace("[]", "[0]"),
+    text.replace("[]", "[{\"request\": 1}]"),
   ]) {
     assert.notEqual(broken, text);
     assert.throws(() => readApprovals(broken), /approvals.json/u);

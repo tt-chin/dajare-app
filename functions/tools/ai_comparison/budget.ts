@@ -76,6 +76,12 @@ function priceOf(model: string) {
   return prices[model];
 }
 
+// A request that cost more than reserved. The cost ties it to one ledger.
+export interface OverReserved {
+  request: number;
+  cost: number;
+}
+
 interface LedgerEntry {
   type: "reserve" | "settle";
   id: number;
@@ -88,7 +94,7 @@ export class BudgetLedger {
   private readonly costs = new Map<number, number>();
   private readonly settled = new Set<number>();
   // Requests that cost more than reserved, so the estimate cannot be trusted.
-  readonly overReserved: number[] = [];
+  readonly overReserved: OverReserved[] = [];
 
   // Every saved result used at least one request, so fewer requests than
   // results mean that the ledger was deleted or replaced by an older copy.
@@ -163,7 +169,7 @@ export class BudgetLedger {
   }
 
   private applySettle(id: number, cost: number, reserved: number): void {
-    if (cost > reserved) this.overReserved.push(id);
+    if (cost > reserved) this.overReserved.push({request: id, cost});
     this.costs.set(id, cost);
     this.settled.add(id);
   }
