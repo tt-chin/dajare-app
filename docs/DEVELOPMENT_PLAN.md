@@ -18,7 +18,7 @@ Codex 一次只實作一個任務，完成後停下來等待審查。
 15 發佈 — 素材/隱私/設定/build/當下 Apple/Google 政策審查；必須通過下方「正式上架前的關卡」。
 
 ### v2 重做
-v2 規格凍結並合併後才開始，依 16 → 21 的順序進行。每次只實作一項，完成檢查與審查後才進入下一項。每項任務都要保留既有功能，並通過 `flutter analyze` 與 `flutter test`。
+v2 規格凍結並合併後才開始，依 16 → 20 的順序進行；21 在 Task 22～25 完成後執行。每次只實作一項，完成檢查與審查後才進入下一項。每項任務都要保留既有功能，並通過 `flutter analyze` 與 `flutter test`。
 
 16 主題與共用特效 — 顏色、字型樣式、按鈕、寶石、星星等疊加層；支援減少動畫。
 17 變身鏡與新版導覽 — 將輸入併入 `HomeScreen` 並移除 `DajareInputScreen`；只在沒有有效的已保存選擇時選角色；次要入口；可取消的題目小卡；套用 v2 共用錯誤文案；App 顯示名稱改為「魔法ダジャレ」。
@@ -27,14 +27,30 @@ v2 規格凍結並合併後才開始，依 16 → 21 的順序進行。每次只
 20 次要畫面 — 図鑑、今日のお題、設定換成新風格，不改變資料與功能。
 21 v2 驗證 — iPhone 效能（特效與畫面更新以 60 FPS 為目標，角色素材維持 12 FPS）與記憶體、小螢幕、文字縮放、減少動畫、語音、音效與既有功能回歸。
 
-里程碑：A=01–03；B=04–08；C=09–11；D=12–14；E=15；F=16–21。發佈（15）在 F 完成後進行。
+### 上架準備
+code owner 於 2027-01-02 核准（PR #17），依 22 → 25 的順序進行，每項另立 PR。決策與背景見 `RELEASE_PREPARATION.md`。核准的是開發計畫，不代表 AI 實測、安全驗證或上架合規已完成。
+
+22 AI 比較與更換 — 先定義通過標準，再以成人編寫的合成資料比較 Claude API 與 OpenAI API 的低成本模型；規則判定為備案。
+   - 完成條件：記錄判定品質、分數穩定性、評語、安全性、延遲、失敗率、實際費用、資料保存與帳戶資格；code owner 選定後更換後端，並同步 `AGENTS.md` 與 AI／架構規格。Flutter 呼叫契約、安全備援、逾時與頻率限制不變，金鑰只存後端 Secret。
+23 個資防護與內容安全 — 呼叫 AI 前攔截疑似個資，檢查 AI 輸出；自傷相關輸入不評分、不傳給判定 AI、不保存，改顯示關懷文案。
+   - 完成條件：安全內容、一般ダジャレ、個資、prompt injection 與自傷輸入的測試通過，包含誤判；log 與提示不重複原文；關懷文案與求助資訊已核實並由成人驗收。
+24 図鑑與帳號刪除 — 設定提供 `図鑑のきろくを削除` 與 `アカウントとデータを削除`，由監護人確認並提示無法復原；新增全服務每日用量上限與告警。
+   - 完成條件：後端只依已驗證的 UID 刪除；刪除期間阻止新判定，遲到的回應不會重新保存；全部完成後才顯示成功；跨 UID、部分失敗、重試、重新啟動與刪除後重新使用的測試通過。
+25 監護人同意與隱私權政策 — 首次使用前取得同意；設定提供政策與撤回，撤回後停止判定並引導刪除。
+   - 完成條件：盤點 Firebase、App Check、AI 與語音辨識的實際資料流，並如實揭露；評估裝置端語音辨識；確認日本的適用要求。
+
+目前順序：#18（已合併）→ #13 → Task 22 → 23 → 24 → 25 → 21 → 15。兒童真實使用須等必要的安全與合規條件完成；在此之前，不讓兒童使用連接 Gemini 的版本（包含 TestFlight）。
+
+里程碑：A=01–03；B=04–08；C=09–11；D=12–14；E=15；F=16–21；G=22–25。發佈（15）在 F 與 G 完成後進行。
 
 ### 正式上架前的關卡（Task 15）
 UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 - App Check：確認 release/TestFlight build 的 provider 與流量正常後，啟用強制驗證。
 - 兒童安全與隱私：依 `SAFETY_PRIVACY.md` 重新確認，隱私揭露必須與實際行為一致。
-- 使用者資料：定義並驗證刪除方式（尚未決定）。
-- 營運 log：定義保存期限（尚未決定）。
+- 使用者資料：刪除方式已決定，由 Task 24 實作並驗證。
+- 營運 log：應用程式 log 採 30 天；系統的 `_Required` 稽核紀錄固定 400 天，須分開說明。上架前確認 Console 實際設定、log sink 與內容。
+- 首次範圍：日本 iOS，只支援 iPhone。兒童類別待資料流盤點與適用要求確認後決定。
+- 其他項目（隱私清單、啟動畫面、商店資料、年齡分級、支援網址、app 大小）見 `RELEASE_PREPARATION.md`。
 
 ## Task 14 進度
 - iOS simulator（iPhone 17 Pro、iOS 26.5、Xcode 26.6）：可 build、啟動並進入首頁（Firebase 初始化 + App Check + Anonymous Auth 皆通過）。
@@ -51,7 +67,8 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 - 範圍決定：只驗證 iOS；Android 驗證目前不在範圍內。
 - 語音輸入已修正並在裝置上驗證：原本收到第一筆部分結果時，UI 就離開 `listening`，也沒有設定 `listenFor`/`pauseFor`，導致辨識一直進行、文字跨次累積。現在會自動停止（10 秒/3 秒），手動停止正常，會在 `SpeechToText` singleton 上重新綁定 listener；沒偵測到講話（`error_no_match`/`error_speech_timeout`）時顯示重試訊息，而不是「麥克風無法使用」。
 - `flutter run` 斷線後若 app 繼續執行，debug build 會當掉（SIGBUS、KERN_CODESIGN_ERROR）；請保持 debugger 連線，或使用 `--release` 進行不接線的測試。
-- TestFlight：build 1.0.0 (4) 已於 2027-01-01 從 Xcode Organizer 上傳，內容到 Task 17（commit `25e79cd`，變身鏡與新版導覽），不含 Task 20。下次上傳要改用 1.0.0+5。
+- TestFlight：build 1.0.0 (6) 已於 2027-01-02 上傳（TestFlight Internal Only），供 code owner 確認畫面與操作。內容是 #13 與 #18 的整合版，但判定與図鑑改用固定結果，**不連接 Gemini**；固定結果只在本機的測試分支（`4459fb9`），沒有加入正式程式。下次上傳使用 1.0.0+7。
+- TestFlight：build 1.0.0 (5) 已於 2027-01-01 上傳，內容到 Task 17（commit `25e79cd`，變身鏡與新版導覽），**會連接 Gemini**，不得讓兒童使用。這份文件原本誤記為 (4)：版本號已用過時，Xcode 會自動加 1，所以上傳後要從上傳紀錄確認實際號碼。
 - TestFlight：build 1.0.0 (3) 已於 2026-09-19 從 Xcode Organizer 以「TestFlight Internal Only」上傳，包含新版角色立繪與 4 秒評分動畫循環（前一版為 build 1.0.0 (2)）。IPA 約 122MB，主要來自角色立繪（每張約 5MB）（bundle ID `com.ttchin.dajareApp`，Cloud Managed Apple Distribution 簽章）。上傳前先在裝置上驗證 release build。Info.plist 已加入 `ITSAppUsesNonExemptEncryption = false`。launch image 仍是 Flutter 預設的佔位圖。team 中有一個先前嘗試時留下、未使用的 App ID `com.rtsai.dajareApp`。
 
 ## Task 16 進度
@@ -91,7 +108,7 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 
 ## Task 20 審查決定（PR #13）
 - code owner 於 2027-01-01 核准今日のお題、ダジャレ図鑑、せってい與首次選角色的新設計，實作提案保留在 PR #13。
-- 維持原本的順序：#12 合併 → Task 18 → Task 19 → #13 改以 `master` 為基底並整合 → Task 21 → Task 15 上架。
+- 維持原本的順序：#12 合併 → Task 18 → Task 19 → #13 改以 `master` 為基底並整合。之後的順序依「上架準備」更新。
 - 審查的 P2 已修正並補測試：標題列加深，標題與返回圖示的對比達 4.5:1 以上（`56770ea`）；図鑑分數改放在深粉色底上，對比約 6.5:1（`b65a323`）。受卡片寬度限制，`100点` 在 3 倍文字時無法完整放大到 3 倍。
 - 図鑑正式採用左右滑動版，不提供清單切換；追加排序功能，規格見 `UI_UX_SPEC.md` 的 Collection。
 - code owner 決定只有次要操作採用圓形粉餅按鈕，図鑑的排序選單使用一般清單。主要按鈕改為玫瑰粉邊框、黃色粉面的短膠囊。規格見 `UI_UX_SPEC.md`。
@@ -104,8 +121,9 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 - 図鑑排序選單開啟時，螢幕閱讀器可能讀出英文的系統標籤（例如 `Dismiss menu`），因為 app 尚未設定日文的系統文字；四個選項仍是日文。修正需要加入 `flutter_localizations`，屬於新增依賴且影響整個 app，尚未修正，也尚未用 VoiceOver／TalkBack 確認。
 
 ## Task 20 進度
-- 設計已核准，實作保留在 PR #13，等 #12、Task 18、Task 19 完成後才合併。比 Task 18、19 先進行，是順序上的例外。
-- PR #12 已於 2027-01-01 合併，#13 的基底已改為 `master`。**這不代表可以合併**，仍要等 Task 18、Task 19 完成。
+- 設計已核准。比 Task 18、19 先進行，是順序上的例外。
+- #12、#16（Task 18）、#18（Task 19）與 #17 都已合併；#13 已於 2027-01-02 整合最新的 `master`，等待審查。
+- 整合時，結果畫面改用 `MagicScaffold`，左上角也使用房子返回按鈕；待 code owner 在 PR #13 確認。
 - 圓形粉餅按鈕已實作（`lib/widgets/powder_button.dart`），測試在 `test/powder_button_test.dart`。變身鏡的四角版面在 `HomeScreen` 的 `_MirrorStage`；Task 19 修改變身鏡時要一起確認。code owner 已審查粉餅按鈕的程式並通過。
 - 短膠囊主要按鈕已實作（`lib/widgets/primary_action_button.dart`），各畫面共用，測試在 `test/primary_button_screens_test.dart`。
 - 図鑑的日曆標籤（`collection_screen.dart` 的 `_DateTag`）與房子返回按鈕（`MagicScaffold`）已實作，測試在 `test/collection_date_test.dart`、`test/back_button_test.dart`。
@@ -117,6 +135,8 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 - 實機驗證（2027-01-01，iPhone 13 mini，release build `33a0b54`）：主要與次要按鈕、鍵盤、語音、返回後保留輸入、図鑑的日期與排序及滑動、標題列與分數、「減少動態效果」均正常。其餘項目見上方「Task 20 審查決定」。
 
 ## 首次上架後的待辦
-- 換裝與衣櫃（PR #14）：code owner 於 2027-01-01 核准方向，首次上架（Task 15）後另立新任務，上架前不實作。新服裝圖片尚未製作，也尚未核准。決定與規則見 `CLOSET_PROPOSAL.md`。
+- 換裝與衣櫃（PR #14）：code owner 於 2027-01-01 核准方向，首次上架（Task 15）後另立新任務，上架前不實作。兩套服裝的 `normal` 試作圖已核准設計方向（PR #19，2027-01-02）；正式素材尚未製作，會先分層，再以程式輔助完成。決定與規則見 `CLOSET_PROPOSAL.md`。
+
+- 孩子的畫（PR #20）：code owner 於 2027-01-02 核准方向，首次上架後分階段實作，順序為貼紙 → 基本換裝與衣櫃 → 自製服裝 → 變身特效 → 背景。決定與規則見 `PAINT_CLOTHES_PROPOSAL.md`。
 
 當被要求執行 `Task XX` 時：閱讀相關規格、檢查 repo、只實作 XX、執行檢查、回報變更的檔案/指令/結果/手動步驟，然後停止。
