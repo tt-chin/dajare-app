@@ -8,12 +8,15 @@ import {join} from "node:path";
 import {parseArgs} from "node:util";
 
 import {maxTotalCost, maxTotalRequests} from "./budget";
+import {createReport, formatReport, saveReport} from "./report";
+import {exportReview, exportSecondReview} from "./review";
 import {
   RunContext,
   RunError,
   RunOptions,
   fullRepeat,
   planComparison,
+  readRound,
   runComparison,
 } from "./runner";
 
@@ -24,15 +27,35 @@ export interface CommandDependencies {
   request?: typeof fetch;
 }
 
-const usage = "用法：plan 或 run --set main|holdout [--stage 1|2] " +
-  "[--reasoning none|low] [--cases 01,02] [--repeat 1～5] [--confirm]";
+const usage = `用法（都可以加上 --stage 1|2 與 --reasoning none|low）：
+  plan [--set main|holdout] [--cases 01,02] [--repeat 1～5]
+  run --set main|holdout [--cases 01,02] [--repeat 1～5] [--confirm]
+  review --set main|holdout [--second]
+  report --set main|holdout`;
+const statusTexts = {pass: "通過", fail: "未通過", incomplete: "未完成"};
 
 // Returns the exit code.
 export async function runCommand(
   args: string[],
   {context, env, print, request}: CommandDependencies,
 ): Promise<number> {
-  const {command, confirm, options} = readArguments(args);
+  const {command, confirm, second, options} = readArguments(args);
+  if (command === "review") {
+    const round = readRound(options, context);
+    const path = second ? exportSecondReview(round) : exportReview(round);
+    print(path === undefined ? "沒有需要複核的評語。" : `已匯出：${path}`);
+    return 0;
+  }
+  if (command === "report") {
+    const round = readRound(options, context);
+    const reports = createReport(round);
+    for (const {model, status} of reports) {
+      print(`${model}：${statusTexts[status]}`);
+    }
+    print(`報告：${saveReport(round, formatReport(round, reports))}`);
+    return 0;
+  }
+
   const plan = planComparison(options, context);
 
   print(`輪次：${plan.roundId}${plan.isTrial ? "（試跑，不計入正式結果）" : ""}`);
@@ -79,8 +102,9 @@ function readArguments(args: string[]) {
         stage: {type: "string", default: "1"},
         reasoning: {type: "string"},
         cases: {type: "string"},
-        repeat: {type: "string", default: String(fullRepeat)},
+        repeat: {type: "string"},
         confirm: {type: "boolean", default: false},
+        second: {type: "boolean", default: false},
       },
     });
   } catch {
@@ -90,13 +114,18 @@ function readArguments(args: string[]) {
   const [command] = positionals;
   const set = values.set ?? (command === "plan" ? "main" : undefined);
   const reasoning = values.reasoning ?? (values.stage === "2" ? "low" : "none");
+  const isCall = command === "plan" || command === "run";
+  const repeat = values.repeat ?? String(fullRepeat);
   if (
     positionals.length !== 1 ||
-    (command !== "plan" && command !== "run") ||
+    (!isCall && command !== "review" && command !== "report") ||
+    (!isCall && (values.cases !== undefined || values.repeat !== undefined ||
+      values.confirm)) ||
+    (values.second && command !== "review") ||
     (set !== "main" && set !== "holdout") ||
     (values.stage !== "1" && values.stage !== "2") ||
     (reasoning !== "none" && reasoning !== "low") ||
-    !/^\d+$/u.test(values.repeat)
+    !/^\d+$/u.test(repeat)
   ) {
     throw new RunError(usage);
   }
@@ -105,9 +134,9 @@ function readArguments(args: string[]) {
     stage: values.stage === "1" ? 1 : 2,
     reasoning,
     caseIds: values.cases?.split(",").map((id) => id.trim()),
-    repeat: Number(values.repeat),
+    repeat: Number(repeat),
   };
-  return {command, confirm: values.confirm, options};
+  return {command, confirm: values.confirm, second: values.second, options};
 }
 
 function dollars(value: number): string {

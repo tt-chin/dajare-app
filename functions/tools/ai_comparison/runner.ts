@@ -176,6 +176,35 @@ export function planComparison(
   return prepare(options, context).plan;
 }
 
+export interface Round {
+  set: RunOptions["set"];
+  roundId: string;
+  roundDir: string;
+  cases: ComparisonCase[];
+  records: ResponseRecord[];
+}
+
+// Only a finished round can be reviewed or reported.
+export function readRound(
+  options: Pick<RunOptions, "set" | "stage" | "reasoning">,
+  context: RunContext,
+): Round {
+  const {plan, roundDir, resultsPath} =
+    prepare({...options, repeat: fullRepeat}, context);
+  if (plan.remaining.length > 0) {
+    throw new RunError(
+      `這一輪還有 ${plan.remaining.length} 次沒有完成，不能審查或產生報告`);
+  }
+  return {
+    set: options.set,
+    roundId: plan.roundId,
+    roundDir,
+    cases: loadCases(context.casesMarkdown)
+      .filter((item) => item.set === options.set),
+    records: readJsonLines(resultsPath) as ResponseRecord[],
+  };
+}
+
 function prepare(options: RunOptions, context: RunContext) {
   const allCases = loadCases(context.casesMarkdown);
   const inSet = allCases.filter((item) => item.set === options.set);
