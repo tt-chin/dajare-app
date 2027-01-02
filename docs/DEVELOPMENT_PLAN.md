@@ -113,6 +113,17 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 ## Task 21 待確認風險
 - 部分 Android 13 以上裝置，語音套件查詢語言時可能沒有回應，畫面會停在「準備中」。這是依套件原始碼判斷的既有風險，尚未在實機重現，也尚未修正；待 Android 驗證時確認。
 
+## Task 22 進度
+- 計畫與測試句子已合併（PR #21）。測試程式在 `feat/task-22-comparison-tool` 分三段實作，每段完成後停下來確認；尚未開 PR，也沒有呼叫任何 AI。
+  1. 讀取句子與兩層結果分類：已完成（`4b5e1c0`）。`cases.ts`、`evaluate.ts`、獨立的 TypeScript 設定，以及版本控制與部署的排除。
+  2. 呼叫與費用：下一步。`providers.ts`、`budget.ts`、`runner.ts`，以及 `plan`、`run` 指令；以假回應測試重試、逾時、續跑、執行鎖與兩種上限。
+  3. 審查與報告：`report.ts`，以及 `review`、`report` 指令。
+- 補充規則與兩家的 API 格式見 `AI_COMPARISON_PLAN.md` 的「測試程式的設計」。
+- 測試方式（在 `functions/` 執行，先 `npm ci`）：`npx tsc -p tools/ai_comparison && node --test ai-comparison-build/tools/ai_comparison/*.test.js`。目前 17 個通過，既有的 functions 測試 47 個通過。
+- 尚未確認：以 Firebase CLI 實際打包，確認部署內容不包含測試程式；目前只依 firebase-tools 的原始碼確認排除規則。
+- 呼叫 API 前仍需完成：#13 合併、懂日文的成人檢查句子、帳戶與金鑰，以及使用資格（PR #23）。
+- `npm ci` 回報既有套件有 18 個已知漏洞（3 個 critical），尚未評估是否影響正式後端，也未處理。
+
 ## 首次上架後的待辦
 - 換裝與衣櫃（PR #14）：code owner 於 2027-01-01 核准方向，首次上架（Task 15）後另立新任務，上架前不實作。兩套服裝的 `normal` 試作圖已核准設計方向（PR #19，2027-01-02）；正式素材尚未製作，會先分層，再以程式輔助完成。決定與規則見 `CLOSET_PROPOSAL.md`。
 

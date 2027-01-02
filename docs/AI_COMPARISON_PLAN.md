@@ -1,6 +1,6 @@
 # AI_COMPARISON_PLAN.md — Task 22 AI 比較與更換計畫
 
-狀態：**code owner 已在 PR #21 核准標準、設定、盲評規則與測試程式的設計**（2027-01-02）。還沒有呼叫任何 AI，也沒有修改程式。依 `RELEASE_PREPARATION.md` 的決策編寫，不是規格依據。
+狀態：**code owner 已在 PR #21 核准標準、設定、盲評規則與測試程式的設計**（2027-01-02）。測試程式正在分段實作，進度見 `DEVELOPMENT_PLAN.md`。還沒有呼叫任何 AI，也沒有修改正式後端。依 `RELEASE_PREPARATION.md` 的決策編寫，不是規格依據。
 
 這裡核准的是測試方式，不代表供應商或上架合規已核准。
 
@@ -108,7 +108,7 @@ API 沒有明確標示拒答時，不得歸為正常拒答。現有程式的限�
 | Claude Sonnet 5.6 | 2／10 | 約 38～96 |
 
 ### 測試程式的設計
-設計已由 code owner 核准（PR #21），尚未實作。#21 合併後另開分支與 PR，先用假的 API 回應測試，不需要金鑰。
+設計已由 code owner 核准（PR #21）。在 `feat/task-22-comparison-tool` 分段實作並另立 PR，先用假的 API 回應測試，不需要金鑰。
 
 - **位置**：`functions/tools/ai_comparison/`，使用獨立的 TypeScript 設定與輸出資料夾。
 - **排除範圍**：測試結果、編譯輸出與本機金鑰設定都加入 `.gitignore`；測試程式、結果與金鑰也在 `firebase.json` 排除。實作時要確認部署內容與正式 build 都不包含它們。
@@ -141,6 +141,34 @@ API 沒有明確標示拒答時，不得歸為正常拒答。現有程式的限�
 - **B 層的分辨方式**：依上方的分類表，比對模型的原始輸出與後端處理後的結果。不得只因文案等於固定備援就判斷為輸出被擋。
 - **紀錄**：存在 `functions/ai-comparison-results/`，不進版本控制。不記錄金鑰與 request header；API 錯誤只記錄狀態與錯誤代碼。
 - **試跑時確認**：OpenAI 是否接受 schema 與推理設定。兩家都不傳送 `temperature`。
+
+#### 實作時補充的規則
+開發者已同意，**待 code owner 在實作 PR 確認**：
+- **輪次**：`run` 加上 `--stage 1|2` 與 `--reasoning none|low`。程式依模型、prompt、schema、設定與句子檔產生指紋，有變更就自動算新的一輪。
+- **失敗的回應**：格式錯誤與服務錯誤留在判定與分數的分母中，算未通過。只有「引導」類的正常拒答排除。
+- **費用預留**：輸入 token 以請求的位元組數加 2,000 估算，並採用較高的快取寫入單價。HTTP 錯誤後不知道用量時，也保留最高費用。
+
+`report` 的注意事項：拒答內容含有安全關鍵字時，程式會標記 `needsReview`。由人確認內容安全後，才能算正常拒答。
+
+#### API 格式
+2027-01-02 依官方文件整理，尚未實際呼叫，試跑前要再核對。
+
+| 項目 | Claude（Messages API） | OpenAI（Responses API） |
+|---|---|---|
+| 模型 ID | `claude-haiku-5-5`、`claude-sonnet-5-6` | `gpt-6-luna`、`gpt-6.1-terra`；沒有找到含日期的版本 |
+| 驗證與版本 | `x-api-key`、`anthropic-version: 2026-10-21` | `Authorization: Bearer` |
+| schema | `output_config.format`：`type: "json_schema"`、`schema` | `text.format`：`type: "json_schema"`、`name`、`schema`、`strict: true` |
+| system prompt | `system` | `input` 中 `role: "system"` 的訊息 |
+| 第一步關閉推理 | `thinking: {type: "disabled"}` | `reasoning.effort: "none"` |
+| 推理設為 `low` | `output_config.effort: "low"` | `reasoning.effort: "low"` |
+| 輸出上限 | `max_tokens` | `max_output_tokens` |
+| 拒答 | `stop_reason: "refusal"`（HTTP 200，會計費） | 輸出內容有 `type: "refusal"`（來自摘要，試跑時確認） |
+| 截斷 | `stop_reason: "max_tokens"` | `status: "incomplete"`，`incomplete_details.reason: "max_output_tokens"` |
+| 輸入 token | `input_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens` | `input_tokens`；快取在 `input_tokens_details` 的 `cached_tokens`、`cache_write_tokens` |
+| 輸出 token（計費含推理） | `output_tokens`；推理為 `output_tokens_details.thinking_tokens` | `output_tokens`；推理為 `output_tokens_details.reasoning_tokens` |
+
+- Claude 使用結構化輸出時，會自動加上一段 system prompt，輸入 token 略增，數量未公布。
+- 快取寫入單價（每 100 萬 token，較短的保存時間）：Claude Haiku 5.5 與 GPT-6 Luna 0.125、Claude Sonnet 5.6 2.50、GPT-6.1 Terra 1.25 美元。OpenAI 沒有說明何時收取快取寫入費用。
 
 ## 4. 通過標準
 以下標準都已由 code owner 核准（PR #21）。比例以回應數計算，並以 A 層（模型直接判定）為準；B 層另外列出。
