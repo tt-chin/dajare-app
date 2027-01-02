@@ -39,7 +39,7 @@ code owner 於 2027-01-02 核准（PR #17），依 22 → 25 的順序進行，�
 25 監護人同意與隱私權政策 — 首次使用前取得同意；設定提供政策與撤回，撤回後停止判定並引導刪除。
    - 完成條件：盤點 Firebase、App Check、AI 與語音辨識的實際資料流，並如實揭露；評估裝置端語音辨識；確認日本的適用要求。
 
-目前順序：#18（已合併）→ #13 → Task 22 → 23 → 24 → 25 → 21 → 15。兒童真實使用須等必要的安全與合規條件完成；在此之前，不讓兒童使用連接 Gemini 的版本（包含 TestFlight）。
+目前順序：#18、#13（都已合併）→ Task 22 → 23 → 24 → 25 → 21 → 15。兒童真實使用須等必要的安全與合規條件完成；在此之前，不讓兒童使用連接 Gemini 的版本（包含 TestFlight）。
 
 里程碑：A=01–03；B=04–08；C=09–11；D=12–14；E=15；F=16–21；G=22–25。發佈（15）在 F 與 G 完成後進行。
 
@@ -122,8 +122,8 @@ UI 重做不得省略以下原有要求，全部完成後才能正式上架：
 
 ## Task 20 進度
 - 設計已核准。比 Task 18、19 先進行，是順序上的例外。
-- #12、#16（Task 18）、#18（Task 19）與 #17 都已合併；#13 已於 2027-01-02 整合最新的 `master`，等待審查。整合版（`b74e4a8`，release build）已在 iPhone 13 mini 確認判定流程、結果畫面的房子按鈕與次要畫面正常；`flutter analyze` 無問題，`flutter test` 233 個通過。
-- 整合時，結果畫面改用 `MagicScaffold`，左上角也使用房子返回按鈕；待 code owner 在 PR #13 確認。
+- #12、#16（Task 18）、#18（Task 19）、#17 與 #13 都已合併（#13 於 2027-01-02 合併）。整合版（`b74e4a8`，release build）已在 iPhone 13 mini 確認判定流程、結果畫面的房子按鈕與次要畫面正常；`flutter analyze` 無問題，`flutter test` 233 個通過。
+- 整合時，結果畫面改用 `MagicScaffold`，左上角也使用房子返回按鈕。已隨 #13 合併，但 PR 中的「採用」沒有勾選，待 code owner 確認。
 - 圓形粉餅按鈕已實作（`lib/widgets/powder_button.dart`），測試在 `test/powder_button_test.dart`。變身鏡的四角版面在 `HomeScreen` 的 `_MirrorStage`。Task 19 整合後已一起確認。code owner 已審查粉餅按鈕的程式並通過。
 - 短膠囊主要按鈕已實作（`lib/widgets/primary_action_button.dart`），各畫面共用，測試在 `test/primary_button_screens_test.dart`。
 - 図鑑的日曆標籤（`collection_screen.dart` 的 `_DateTag`）與房子返回按鈕（`MagicScaffold`）已實作，測試在 `test/collection_date_test.dart`、`test/back_button_test.dart`。
