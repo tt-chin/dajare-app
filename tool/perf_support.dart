@@ -24,13 +24,22 @@ const _longGapMs = 25.0;
 const _timingsDelay = Duration(milliseconds: 1500);
 
 /// 啟動時以環境變數設定，不必重新編譯。
-final reduceMotion = Platform.environment['PERF_REDUCE_MOTION'] == '1';
+final _forceReduceMotion = environment('PERF_REDUCE_MOTION') == '1';
 
 /// 約 1 分鐘的試錄，只確認量測正常，數據不採用。
-final trial = Platform.environment['PERF_TRIAL'] == '1';
+final trial = environment('PERF_TRIAL') == '1';
 
 /// 只量啟動，之後等待使用者切換前後台。
-final startupOnly = Platform.environment['PERF_STARTUP_ONLY'] == '1';
+final startupOnly = environment('PERF_STARTUP_ONLY') == '1';
+
+/// 手機本身的「減少動態效果」也要算進去，和 [ReduceMotionScope] 相同。
+bool get reduceMotion {
+  final features =
+      WidgetsBinding.instance.platformDispatcher.accessibilityFeatures;
+  return _forceReduceMotion ||
+      features.reduceMotion ||
+      features.disableAnimations;
+}
 
 final _frames = <FrameTiming>[];
 late final int _mainStart;
@@ -53,7 +62,7 @@ Future<void> runPerf({
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(
           context,
-        ).copyWith(disableAnimations: reduceMotion ? true : null),
+        ).copyWith(disableAnimations: _forceReduceMotion ? true : null),
         child: ReduceMotionScope(child: BackgroundMusic(child: child!)),
       ),
       home: home,
@@ -61,16 +70,13 @@ Future<void> runPerf({
   );
   try {
     await Future<void>.delayed(const Duration(seconds: 4));
-    _checkClock();
-    final features =
-        WidgetsBinding.instance.platformDispatcher.accessibilityFeatures;
+    await _checkClock();
     report('settings', {
       'trial': trial,
       'commit': const String.fromEnvironment('PERF_COMMIT'),
       'flutter': const String.fromEnvironment('PERF_FLUTTER'),
       'os': Platform.operatingSystemVersion,
-      'reduceMotion':
-          reduceMotion || features.reduceMotion || features.disableAnimations,
+      'reduceMotion': reduceMotion,
       'imageCacheLimitMB': _mb(
         PaintingBinding.instance.imageCache.maximumSizeBytes,
       ),
@@ -89,27 +95,71 @@ Future<void> runPerf({
 void report(String phase, Map<String, Object?> data) =>
     debugPrint('PERF_RESULT ${jsonEncode({'phase': phase, ...data})}');
 
+/// `Platform.environment` 在 iOS 上是空的，所以直接呼叫系統的 `getenv`。
+String? environment(String name) {
+  final system = DynamicLibrary.process();
+  final getenv = system
+      .lookupFunction<
+        Pointer<Uint8> Function(Pointer<Uint8>),
+        Pointer<Uint8> Function(Pointer<Uint8>)
+      >('getenv');
+  final key = _malloc(name.length + 1).cast<Uint8>();
+  for (final (index, unit) in name.codeUnits.indexed) {
+    key[index] = unit;
+  }
+  key[name.length] = 0;
+  final value = getenv(key);
+  _free(key.cast());
+  if (value == nullptr) return null;
+  final units = <int>[];
+  while (value[units.length] != 0) {
+    units.add(value[units.length]);
+  }
+  return String.fromCharCodes(units);
+}
+
+final _malloc = DynamicLibrary.process()
+    .lookupFunction<
+      Pointer<Uint32> Function(ffi.Size),
+      Pointer<Uint32> Function(int)
+    >('malloc');
+final _free = DynamicLibrary.process()
+    .lookupFunction<
+      Void Function(Pointer<Uint32>),
+      void Function(Pointer<Uint32>)
+    >('free');
+
 // ---- 影格 ----
 
 /// 影格數據與 [Timeline.now] 必須使用同一個時鐘，否則時間區間沒有意義。
-void _checkClock() {
-  if (_frames.isEmpty) throw StateError('沒有收到每幀數據');
-  final age = Timeline.now - _time(_frames.last, FramePhase.rasterFinish);
-  if (age < 0 || age > 3000000 || _vsync(_frames.first) < _mainStart) {
-    throw StateError('影格數據的時鐘不一致（差 $age 微秒）');
+Future<void> _checkClock() async {
+  final before = Timeline.now;
+  // 減少動畫時畫面是靜止的，所以主動更新一格。
+  WidgetsBinding.instance.scheduleFrame();
+  await WidgetsBinding.instance.endOfFrame;
+  await Future<void>.delayed(_timingsDelay);
+  final after = Timeline.now;
+  if (!_frames.any((frame) => _buildStart(frame) >= before) ||
+      _time(_frames.last, FramePhase.rasterFinish) > after) {
+    throw StateError('沒有收到每幀數據，或時鐘不一致');
   }
 }
 
 int _time(FrameTiming frame, FramePhase phase) =>
     frame.timestampInMicroseconds(phase);
 int _vsync(FrameTiming frame) => _time(frame, FramePhase.vsyncStart);
+int _buildStart(FrameTiming frame) => _time(frame, FramePhase.buildStart);
 
-double _msUntilFrame(int start) {
-  final frame = _frames.firstWhere((frame) => _vsync(frame) >= start);
+/// [start] 之後第一格畫面完成的時間；沒有新的影格時為 null。
+double? _msUntilFrame(int start) {
+  final frame = _frames
+      .where((frame) => _buildStart(frame) >= start)
+      .firstOrNull;
+  if (frame == null) return null;
   return _round((_time(frame, FramePhase.rasterFinish) - start) / 1000);
 }
 
-/// 一段量測時間。只計算在這段時間內開始的影格，不受數據延遲送達影響。
+/// 一段量測時間。只計算在這段時間內開始建立的影格，不受數據延遲送達影響。
 class Recording {
   Recording() : _start = Timeline.now;
 
@@ -124,7 +174,7 @@ class Recording {
     await Future<void>.delayed(_timingsDelay);
     final frames = [
       for (final frame in _frames)
-        if (_vsync(frame) >= _start && _vsync(frame) < _end!) frame,
+        if (_buildStart(frame) >= _start && _buildStart(frame) < _end!) frame,
     ];
     return summarizeFrames(
       frames,
@@ -186,12 +236,17 @@ double _round(double value) => (value * 100).round() / 100;
 
 /// 每次回到前台時，輸出第一格畫面完成的時間（暖啟動）。
 void _reportResumes() {
+  int? shownAt;
   AppLifecycleListener(
+    // 回到前台時先經過 onShow；只拉下控制中心時不會，所以不會誤記。
+    onShow: () => shownAt = Timeline.now,
     onResume: () async {
-      final start = Timeline.now;
+      final start = shownAt;
+      if (start == null) return;
+      shownAt = null;
       await Future<void>.delayed(_timingsDelay);
       report('resume', {
-        'resumedToFirstFrameMs': _msUntilFrame(start),
+        'shownToFirstFrameMs': _msUntilFrame(start),
         ...memory(),
       });
     },
@@ -223,23 +278,13 @@ int? _readFootprint() {
   // `task_vm_info` 到 `phys_footprint` 為止共 38 個 32 位元欄位。
   const vmInfo = 22, fields = 38, residentAt = 4, footprintAt = 36;
   final system = DynamicLibrary.process();
-  final malloc = system
-      .lookupFunction<
-        Pointer<Uint32> Function(ffi.Size),
-        Pointer<Uint32> Function(int)
-      >('malloc');
-  final free = system
-      .lookupFunction<
-        Void Function(Pointer<Uint32>),
-        void Function(Pointer<Uint32>)
-      >('free');
   final taskInfo = system
       .lookupFunction<
         Int32 Function(Uint32, Uint32, Pointer<Uint32>, Pointer<Uint32>),
         int Function(int, int, Pointer<Uint32>, Pointer<Uint32>)
       >('task_info');
   final task = system.lookup<Uint32>('mach_task_self_').value;
-  final info = malloc((fields + 1) * 4);
+  final info = _malloc((fields + 1) * 4);
   if (info == nullptr) return null;
   try {
     final count = info + fields;
@@ -251,7 +296,7 @@ int? _readFootprint() {
     if ((read(residentAt) - rss).abs() > rss * .2) return null;
     return read(footprintAt);
   } finally {
-    free(info);
+    _free(info);
   }
 }
 

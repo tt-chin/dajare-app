@@ -36,6 +36,11 @@ Future<void> _measure() async {
     final distance = Offset(-step * width * .5, 0);
     await drag(center - distance / 2, distance, _dragDuration);
     await Future<void>.delayed(_pauseAfterDrag);
+    // 畫面變慢時可能還沒停下來；要等它停止，不能因此中斷量測。
+    await waitUntil(
+      () => !controller.position.isScrollingNotifier.value,
+      '卡片停止',
+    );
     if ((controller.page! - target).abs() > .01) {
       throw StateError('應停在第 ${target + 1} 張，實際為 ${controller.page! + 1}');
     }

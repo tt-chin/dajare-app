@@ -4,7 +4,6 @@
 // 打包：tool/perf_build.sh judging_perf
 // 結果以 PERF_RESULT 開頭印到 console，結束時印出 PERF_DONE。
 import 'dart:async';
-import 'dart:io';
 
 import 'package:dajare_app/models/character_presentation.dart';
 import 'package:dajare_app/models/dajare_result.dart';
@@ -21,7 +20,7 @@ const _startPhase = Duration(seconds: 3);
 const _levels = ['cold', 'good', 'laugh', 'genius', 'legend'];
 
 /// 先測的角色沒有暖機，所以另一次執行要設定 `PERF_ORDER=ba` 對調順序。
-final _characters = Platform.environment['PERF_ORDER'] == 'ba'
+final _characters = environment('PERF_ORDER') == 'ba'
     ? CharacterId.values.reversed.toList()
     : CharacterId.values;
 
@@ -36,7 +35,7 @@ Future<void> main() => runPerf(
   // 只寫入計測用 app 自己的設定。
   prepare: () async {
     await CharacterSettings.instance.select(_characters.first);
-    await SoundSettings.instance.load();
+    await SoundSettings.instance.setEnabled(true);
   },
   settings: () => {
     'order': [for (final character in _characters) character.name],
@@ -81,21 +80,26 @@ Future<void> _measureCharacter(CharacterId character) async {
 Future<void> _measureTransformation(CharacterId character) async {
   _wait = _longWait;
   _level = _levels.first;
-  final loop = Completer<Recording>();
-  _onResponse = () => loop.future.then((recording) => recording.stop());
+  final response = Completer<void>();
+  Recording? loop;
+  _onResponse = () {
+    loop?.stop();
+    response.complete();
+  };
 
   final start = Recording();
   await _submit();
   await Future<void>.delayed(_startPhase);
   start.stop();
-  loop.complete(Recording());
+  loop = Recording();
   await Future<void>.delayed(const Duration(seconds: 10));
   final during = await _memory(character);
+  await response.future;
   await waitFor('result_comment');
 
   for (final (phase, recording) in [
     ('transformationStart', start),
-    ('transformationLoop', await loop.future),
+    ('transformationLoop', loop),
   ]) {
     report(phase, {
       'character': character.name,
