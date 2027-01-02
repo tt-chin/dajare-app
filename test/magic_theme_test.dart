@@ -1,33 +1,36 @@
 import 'package:dajare_app/theme/magic_theme.dart';
+import 'package:dajare_app/widgets/powder_button.dart';
 import 'package:dajare_app/widgets/primary_action_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-double _contrast(Color a, Color b) {
-  final la = a.computeLuminance();
-  final lb = b.computeLuminance();
-  return la > lb ? (la + .05) / (lb + .05) : (lb + .05) / (la + .05);
-}
+import 'home_test_setup.dart';
 
 Widget _app(Widget child) => MaterialApp(
   theme: buildMagicTheme(),
   home: Scaffold(body: Center(child: child)),
 );
 
-ShapeDecoration _decoration(WidgetTester tester) {
-  final box = tester
-      .widgetList<DecoratedBox>(
-        find.descendant(
-          of: find.byType(PrimaryActionButton),
-          matching: find.byType(DecoratedBox),
-        ),
-      )
-      .firstWhere((box) => box.decoration is ShapeDecoration);
-  return box.decoration as ShapeDecoration;
-}
+final _button = find.byType(FilledButton);
+final _faceFinder = find.byKey(const Key('primary_button_face'));
 
-BoxShadow? _edge(WidgetTester tester) => _decoration(tester).shadows?.single;
+BoxDecoration _face(WidgetTester tester) =>
+    tester.widget<DecoratedBox>(_faceFinder).decoration as BoxDecoration;
+
+/// 外框的厚度與焦點外框。
+List<BoxShadow> _shadows(WidgetTester tester) => _frame(tester).boxShadow!;
+
+LinearGradient _rim(WidgetTester tester) =>
+    _frame(tester).gradient! as LinearGradient;
+
+BoxDecoration _frame(WidgetTester tester) => tester
+    .widgetList<DecoratedBox>(
+      find.descendant(of: _button, matching: find.byType(DecoratedBox)),
+    )
+    .map((box) => box.decoration)
+    .whereType<BoxDecoration>()
+    .firstWhere((decoration) => decoration.boxShadow != null);
 
 Color _labelColor(WidgetTester tester) =>
     tester.renderObject<RenderParagraph>(find.text('判定する！')).text.style!.color!;
@@ -51,7 +54,7 @@ void main() {
     };
     for (final MapEntry(:key, value: (text, background)) in pairs.entries) {
       expect(
-        _contrast(text, background),
+        contrast(text, background),
         greaterThanOrEqualTo(4.5),
         reason: key,
       );
@@ -65,7 +68,7 @@ void main() {
 
   test('white title keeps 3:1 on the top of the sky', () {
     for (final color in [MagicColors.skyTop, MagicColors.pink]) {
-      expect(_contrast(Colors.white, color), greaterThanOrEqualTo(3));
+      expect(contrast(Colors.white, color), greaterThanOrEqualTo(3));
     }
   });
 
@@ -82,20 +85,33 @@ void main() {
         ),
       ),
     );
-    final button = find.byType(PrimaryActionButton);
-    expect(tester.getSize(button).height, greaterThanOrEqualTo(56));
-    expect(_edge(tester)!.offset.dy, 5);
-    for (final color in _decoration(tester).gradient!.colors) {
-      expect(_contrast(_labelColor(tester), color), greaterThanOrEqualTo(4.5));
+    expect(tester.getSize(_button), const Size(220, 60));
+    expect(_shadows(tester).single.offset.dy, 5);
+    for (final color in _face(tester).gradient!.colors) {
+      expect(contrast(_labelColor(tester), color), greaterThanOrEqualTo(4.5));
     }
 
-    final gesture = await tester.startGesture(tester.getCenter(button));
+    expect(_rim(tester).colors, [
+      MagicColors.powderRimTop,
+      MagicColors.powderRimBottom,
+    ]);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is CustomPaint && widget.painter is PowderGlossPainter,
+      ),
+      findsOneWidget,
+    );
+
+    final top = tester.getTopLeft(_faceFinder).dy;
+    final gesture = await tester.startGesture(tester.getCenter(_button));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(_edge(tester)!.offset.dy, 1);
+    expect(_shadows(tester).single.offset.dy, 1);
+    expect(tester.getTopLeft(_faceFinder).dy, top + 4);
 
     await gesture.up();
     await tester.pumpAndSettle();
-    expect(_edge(tester)!.offset.dy, 5);
+    expect(_shadows(tester).single.offset.dy, 5);
     expect(taps, 1);
   });
 
@@ -109,68 +125,109 @@ void main() {
         ),
       ),
     );
-    expect(_edge(tester), isNull);
+    expect(_shadows(tester), isEmpty);
     expect(
-      _contrast(_labelColor(tester), _decoration(tester).color!),
+      contrast(_labelColor(tester), _face(tester).color!),
       greaterThanOrEqualTo(4.5),
     );
   });
 
-  for (final isPrimary in [true, false]) {
-    testWidgets(
-      'large wrapped label stays inside the button (primary: $isPrimary)',
-      (tester) async {
-        tester.view.physicalSize = const Size(320, 568);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
-        const label = 'ダジャレを入力する';
-        for (final scale in [2.0, 3.0]) {
-          await tester.pumpWidget(
-            _app(
-              MediaQuery(
-                data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: PrimaryActionButton(
-                    label: label,
-                    icon: Icons.star,
-                    isPrimary: isPrimary,
-                    onPressed: () {},
-                  ),
-                ),
+  testWidgets('focused primary button has an outline', (tester) async {
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+    addTearDown(
+      () => FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.automatic,
+    );
+    await tester.pumpWidget(
+      _app(
+        PrimaryActionButton(label: '判定する！', icon: Icons.star, onPressed: () {}),
+      ),
+    );
+    Focus.of(tester.element(find.byIcon(Icons.star))).requestFocus();
+    await tester.pumpAndSettle();
+    final shadows = _shadows(tester);
+    final edge = shadows.last;
+    final outlines = shadows.where((s) => s.color == MagicColors.ink);
+    expect(edge.color, MagicColors.powderEdge);
+    // 外框的下緣要比按鈕的厚度低，才看得到。
+    expect(
+      outlines.any((s) => s.offset.dy + s.spreadRadius > edge.offset.dy),
+      isTrue,
+    );
+    expect(outlines.any((s) => s.offset == Offset.zero), isTrue);
+  });
+
+  testWidgets('screen readers get one primary button with its label', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await tester.pumpWidget(
+      _app(
+        PrimaryActionButton(label: '判定する！', icon: Icons.star, onPressed: () {}),
+      ),
+    );
+    expect(
+      tester.getSemantics(find.text('判定する！')),
+      isSemantics(
+        label: '判定する！',
+        isButton: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
+    semantics.dispose();
+  });
+
+  testWidgets('large wrapped label stays inside the button', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const label = 'ダジャレを入力する';
+    for (final scale in [2.0, 3.0]) {
+      await tester.pumpWidget(
+        _app(
+          MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: PrimaryActionButton(
+                label: label,
+                icon: Icons.star,
+                onPressed: () {},
               ),
             ),
-          );
-          expect(tester.takeException(), isNull);
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
 
-          final button = tester.getRect(find.byType(PrimaryActionButton));
-          expect(button.height, greaterThan(56));
-          final material = tester.widget<Material>(
-            find.descendant(
-              of: find.byType(PrimaryActionButton),
-              matching: find.byType(Material),
-            ),
-          );
-          final shape = material.shape!.getOuterPath(button);
-          final text = tester.renderObject<RenderParagraph>(find.text(label));
-          final lines = text.getBoxesForSelection(
-            const TextSelection(baseOffset: 0, extentOffset: label.length),
-          );
-          for (final line in lines) {
-            final rect = line.toRect().shift(text.localToGlobal(Offset.zero));
-            for (final corner in [
-              rect.topLeft,
-              rect.topRight - const Offset(.01, 0),
-              rect.bottomLeft - const Offset(0, .01),
-              rect.bottomRight - const Offset(.01, .01),
-            ]) {
-              expect(shape.contains(corner), isTrue, reason: '$scale: $corner');
-            }
-          }
+      final button = tester.getRect(_button);
+      expect(button.height, greaterThan(60));
+      final material = tester.widget<Material>(
+        find.descendant(
+          of: find.byType(PrimaryActionButton),
+          matching: find.byType(Material),
+        ),
+      );
+      final shape = material.shape!.getOuterPath(button);
+      final text = tester.renderObject<RenderParagraph>(find.text(label));
+      final lines = text.getBoxesForSelection(
+        const TextSelection(baseOffset: 0, extentOffset: label.length),
+      );
+      for (final line in lines) {
+        final rect = line.toRect().shift(text.localToGlobal(Offset.zero));
+        for (final corner in [
+          rect.topLeft,
+          rect.topRight - const Offset(.01, 0),
+          rect.bottomLeft - const Offset(0, .01),
+          rect.bottomRight - const Offset(.01, .01),
+        ]) {
+          expect(shape.contains(corner), isTrue, reason: '$scale: $corner');
         }
-      },
-    );
-  }
+      }
+    }
+  });
 
   test('disabled secondary button has a muted border', () {
     final side = buildMagicTheme().outlinedButtonTheme.style!.side!;

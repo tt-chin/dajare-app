@@ -344,7 +344,7 @@ void main() {
       ..listening()
       ..error();
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('もどる'));
     await tester.pumpAndSettle();
     expect(inputText(tester), 'もとの文字');
     expectNoSpeechMessage();
@@ -366,7 +366,7 @@ void main() {
     await tester.pump();
     ready.completeError(Exception('error_permission'));
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('もどる'));
     await tester.pumpAndSettle();
     expectNoSpeechMessage();
   });
@@ -418,7 +418,7 @@ void main() {
     await tester.ensureVisible(find.text('せってい'));
     await tester.tap(find.text('せってい'));
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('もどる'));
     await tester.pumpAndSettle();
     await tester.tap(_speech);
     await tester.pump();
@@ -638,7 +638,7 @@ void main() {
     await tester.showKeyboard(_input);
     await tester.tap(find.text('せってい'));
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('もどる'));
     await tester.pumpAndSettle();
     expect(tester.testTextInput.isVisible, isFalse);
   });
@@ -688,7 +688,7 @@ void main() {
     expect(find.byType(SettingsScreen), findsOneWidget);
     expect(speech.cancelCount, 1);
 
-    await tester.pageBack();
+    await tester.tap(find.byTooltip('もどる'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('speech_listening_message')), findsNothing);
     expect(find.text('声で入れる'), findsOneWidget);

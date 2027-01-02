@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import 'package:dajare_app/models/character_presentation.dart';
 import 'package:dajare_app/services/judging_sound.dart';
 import 'package:dajare_app/services/sound_settings.dart';
@@ -130,8 +131,9 @@ const _judging = 'assets/audio/judging.mp3:true';
 const _effect = 'effect assets/audio/result.m4a';
 
 void main() {
+  useHomeTestSetup();
+
   group('whole judging flow', () {
-    useHomeTestSetup();
     const success = DajareResult(
       isDajare: true,
       score: 11,

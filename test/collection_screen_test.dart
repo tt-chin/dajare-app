@@ -5,7 +5,11 @@ import 'package:dajare_app/screens/collection_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'home_test_setup.dart';
+
 void main() {
+  useHomeTestSetup();
+
   testWidgets('shows a child-friendly loading state', (tester) async {
     final pending = Completer<List<DajareEntry>>();
     await tester.pumpWidget(
@@ -60,7 +64,7 @@ void main() {
     );
     expect(find.text('天才！🤩'), findsOneWidget);
     expect(find.text('音がそっくりで楽しいね！'), findsOneWidget);
-    expect(find.text('8/24'), findsOneWidget);
+    expect(find.text('2026年8月24日'), findsOneWidget);
 
     final firstCard = tester.getTopLeft(
       find.byKey(const Key('collection_entry_0')),
@@ -68,7 +72,8 @@ void main() {
     final secondCard = tester.getTopLeft(
       find.byKey(const Key('collection_entry_1')),
     );
-    expect(firstCard.dy, lessThan(secondCard.dy));
+    expect(firstCard.dx, lessThan(secondCard.dx));
+    expect(find.text('1 / 2'), findsOneWidget);
   });
 
   testWidgets('shows a child-friendly error and retries', (tester) async {

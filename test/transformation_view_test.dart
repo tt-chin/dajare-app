@@ -152,7 +152,7 @@ void main() {
     await tester.tap(find.byKey(const Key('judge_button')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    Navigator.of(tester.element(find.byType(ResultScreen))).pop();
+    await tester.tap(find.byKey(const Key('back_to_mirror')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(ResultScreen), findsNothing);
@@ -219,6 +219,26 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  testWidgets('the reaction is on white, and hidden until the gem lands', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    _setScreen(tester);
+    await tester.pumpWidget(_app(const ResultScreen(result: _result)));
+    await tester.pump(const Duration(milliseconds: 300));
+    final reaction = find.byKey(const Key('result_reaction'));
+    expect(
+      find.ancestor(of: reaction, matching: find.byType(Card)),
+      findsOneWidget,
+    );
+    expect(find.bySemanticsLabel('伝説のダジャレ王！👑'), findsNothing);
+
+    await tester.pump(const Duration(milliseconds: 417));
+    await tester.pump();
+    expect(find.bySemanticsLabel('伝説のダジャレ王！👑'), findsOneWidget);
+    semantics.dispose();
+  });
 
   testWidgets('reduced motion shows the complete result immediately', (
     tester,
