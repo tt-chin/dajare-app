@@ -43,6 +43,8 @@ test("service errors, refusals and cut-off output stay separate", () => {
     // Cut off is a format error even if the text happens to be valid.
     [{...completed(), stopKind: "truncated"},
       {category: "format_error", reason: "truncated"}],
+    [{...completed(), stopKind: "other"},
+      {category: "format_error", reason: "unexpected_stop"}],
   ] as const;
   for (const [response, evaluation] of expected) {
     assert.deepEqual(evaluateModel(response), evaluation);

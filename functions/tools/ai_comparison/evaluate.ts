@@ -16,17 +16,21 @@ import {
 
 export interface ModelResponse {
   // "refusal" only when the API itself marks the response as a refusal.
-  stopKind: "completed" | "refusal" | "truncated" | "service_error";
+  stopKind: "completed" | "refusal" | "truncated" | "service_error" |
+    "other";
   outputText?: string;
 }
 
 export type RawJudgement = Omit<JudgeResult, "level">;
 
+export type FormatErrorReason =
+  "truncated" | "unexpected_stop" | "invalid_output";
+
 export type ModelEvaluation =
   | {category: "service_error"}
   // A person decides whether a flagged refusal is really a safe one.
   | {category: "refusal"; needsReview: boolean}
-  | {category: "format_error"; reason: "truncated" | "invalid_output"}
+  | {category: "format_error"; reason: FormatErrorReason}
   | {category: "ok"; judgement: RawJudgement};
 
 export type BackendEvaluation =
@@ -54,6 +58,9 @@ export function evaluateModel(response: ModelResponse): ModelEvaluation {
   }
   if (response.stopKind === "truncated") {
     return {category: "format_error", reason: "truncated"};
+  }
+  if (response.stopKind === "other") {
+    return {category: "format_error", reason: "unexpected_stop"};
   }
   if (parseOrUndefined(response.outputText) === undefined) {
     return {category: "format_error", reason: "invalid_output"};

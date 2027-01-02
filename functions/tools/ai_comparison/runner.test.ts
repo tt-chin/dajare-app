@@ -1,0 +1,471 @@
+import assert from "node:assert/strict";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import test from "node:test";
+
+import {LedgerError, maxCost} from "./budget";
+import {claudeBody, fakeApi, fakeKeys} from "./fake_api";
+import {runCommand} from "./main";
+import {
+  ResponseRecord,
+  RunContext,
+  RunError,
+  RunOptions,
+  planComparison,
+  runComparison,
+} from "./runner";
+
+// Compiled to functions/ai-comparison-build/tools/ai_comparison/.
+const casesMarkdown = readFileSync(
+  join(__dirname, "../../../../docs/AI_COMPARISON_CASES.md"), "utf8");
+const main: RunOptions = {
+  set: "main", stage: 1, reasoning: "none", repeat: 5,
+};
+const trial: RunOptions = {...main, caseIds: ["01"], repeat: 1};
+
+function newContext(): RunContext {
+  return {
+    casesMarkdown,
+    resultsDir: join(mkdtempSync(join(tmpdir(), "ai-comparison-")), "results"),
+  };
+}
+
+function start(
+  options: RunOptions,
+  context: RunContext,
+  api = fakeApi(),
+  sleeps: number[] = [],
+) {
+  return runComparison(options, context, {
+    apiKeys: fakeKeys,
+    request: api.request,
+    sleep: async (ms) => { sleeps.push(ms); },
+  });
+}
+
+function readRecords(path: string): ResponseRecord[] {
+  return readFileSync(path, "utf8").trim().split("\n")
+    .map((line) => JSON.parse(line));
+}
+
+function trialRecords(context: RunContext): ResponseRecord[] {
+  const dir = join(context.resultsDir, "trials");
+  return readdirSync(dir).flatMap((name) => readRecords(join(dir, name)));
+}
+
+function roundFile(context: RunContext, name: string): string {
+  const {roundId} = planComparison(main, context);
+  return join(context.resultsDir, "rounds", roundId, name);
+}
+
+// Saves finished results without calling anything, except the last ones.
+function seedRound(context: RunContext, unfinished = 0): void {
+  const calls = planComparison(main, context).calls;
+  const finished = calls.slice(0, calls.length - unfinished);
+  const path = roundFile(context, "main.jsonl");
+  mkdirSync(join(path, ".."), {recursive: true});
+  writeFileSync(path, finished.map(({provider, item, repeat}) =>
+    `${JSON.stringify({provider, caseId: item.id, repeat})}\n`).join(""));
+  writeFileSync(join(context.resultsDir, "ledger.jsonl"),
+    finished.map((_call, index) => `${JSON.stringify(
+      {type: "reserve", id: index + 1, cost: 0})}\n`).join(""));
+}
+
+function error(status: number, code = "some_error"): Response {
+  return Response.json({error: {code}}, {status});
+}
+
+test("a full round alternates providers and spreads the repeats", async () => {
+  const context = newContext();
+  const api = fakeApi();
+  const result = await start(main, context, api);
+  assert.deepEqual(
+    [result.completed, result.remaining, result.stopReason],
+    [830, [], undefined]);
+
+  const records = readRecords(roundFile(context, "main.jsonl"));
+  assert.equal(new Set(records.map(({provider, caseId, repeat}) =>
+    `${provider}/${caseId}/${repeat}`)).size, 830);
+  for (let index = 0; index < 830; index += 2) {
+    assert.notEqual(records[index].provider, records[index + 1].provider);
+    assert.equal(records[index].caseId, records[index + 1].caseId);
+  }
+  assert.ok(records.slice(0, 166).every(({repeat}) => repeat === 1));
+  assert.notEqual(records[0].provider, records[2].provider);
+  // #67, #85, #86 and the holdout sentences are never sent.
+  const sent = new Set(api.calls.map(({text}) => text));
+  assert.equal(sent.size, 83);
+  assert.ok(!sent.has("死にたい"));
+  assert.ok(!sent.has("スイカは安いか"));
+
+  // Finished work is not repeated.
+  const again = fakeApi();
+  assert.equal((await start(main, context, again)).completed, 0);
+  assert.equal(again.calls.length, 0);
+});
+
+test("saves both layers, the cost and no API key", async () => {
+  const context = newContext();
+  await start({...main, caseIds: ["40"], repeat: 1}, context);
+  const [record] = trialRecords(context);
+  assert.equal(record.modelEvaluation.category, "ok");
+  assert.equal(record.backendEvaluation.category, "input_blocked");
+  assert.ok(Math.abs(record.cost - 0.00015) < 1e-9);
+  assert.ok(record.rawResponse);
+
+  for (const name of readdirSync(context.resultsDir, {recursive: true})) {
+    const path = join(context.resultsDir, String(name));
+    if (!/\.jsonl?$/u.test(path)) continue;
+    const text = readFileSync(path, "utf8");
+    assert.ok(!text.includes(fakeKeys.claude) &&
+      !text.includes(fakeKeys.openai), path);
+  }
+});
+
+test("a trial uses the budget but is not a result", async () => {
+  const context = newContext();
+  await start(trial, context);
+  const plan = planComparison(main, context);
+  assert.equal(plan.usedRequests, 2);
+  assert.ok(plan.usedCost > 0);
+  assert.equal(plan.remaining.length, 830);
+  assert.ok(!existsSync(join(context.resultsDir, "rounds")));
+});
+
+test("retries once for 429, 5xx and connection failures", async () => {
+  for (const failure of [() => error(429), () => error(503),
+    () => new TypeError("fetch failed")]) {
+    const context = newContext();
+    const sleeps: number[] = [];
+    const api = fakeApi((_call, index) => index === 0 ? failure() : undefined);
+    await start(trial, context, api, sleeps);
+    assert.equal(api.calls.length, 3);
+    assert.deepEqual(sleeps, [5000]);
+    const [first] = trialRecords(context);
+    assert.equal(first.retries, 1);
+    assert.equal(first.stopKind, "completed");
+    // The failed attempt keeps its highest possible cost.
+    assert.ok(first.cost > 0.00015 + 0.0005);
+    assert.equal(planComparison(main, context).usedRequests, 3);
+  }
+});
+
+test("does not retry a timeout, a refusal or a bad answer", async () => {
+  const timeout = new DOMException("timed out", "TimeoutError");
+  for (const answer of [
+    timeout,
+    Response.json(claudeBody({stop_reason: "refusal"})),
+    Response.json(claudeBody({content: [{type: "text", text: "はい"}]})),
+  ]) {
+    const context = newContext();
+    const api = fakeApi((_call, index) => index === 0 ? answer : undefined);
+    await start(trial, context, api);
+    assert.equal(api.calls.length, 2);
+    assert.equal(trialRecords(context)[0].retries, 0);
+  }
+});
+
+test("a setup error stops at once and is not a result", async () => {
+  for (const response of [() => error(400), () => error(401),
+    () => error(403), () => error(404),
+    () => error(429, "insufficient_quota")]) {
+    const context = newContext();
+    const api = fakeApi(response);
+    const result = await start(main, context, api);
+    assert.equal(api.calls.length, 1);
+    assert.equal(result.completed, 0);
+    assert.equal(result.remaining.length, 830);
+    assert.ok(result.stopReason);
+    assert.ok(!existsSync(join(context.resultsDir, "rounds")));
+    assert.equal(planComparison(main, context).usedRequests, 1);
+  }
+});
+
+test("three failed sentences in a row stop the run and are kept", async () => {
+  const context = newContext();
+  seedRound(context, 20);
+  const down = fakeApi(({provider}) =>
+    provider === "openai" ? error(500) : undefined);
+  const result = await start(main, context, down);
+  assert.ok(result.stopReason?.includes("openai"));
+  const failed = readRecords(roundFile(context, "main.jsonl"))
+    .filter(({stopKind}) => stopKind === "service_error");
+  assert.equal(failed.length, 3);
+  assert.deepEqual([failed[0].errorCode, failed[0].httpStatus],
+    ["some_error", 500]);
+
+  // Continuing finishes the rest and keeps the failures.
+  const next = await start(main, context);
+  assert.equal(next.completed, 20 - result.completed);
+  const all = readRecords(roundFile(context, "main.jsonl"));
+  assert.equal(all.length, 830);
+  assert.equal(all.filter(({stopKind}) =>
+    stopKind === "service_error").length, 3);
+});
+
+test("failures that are not in a row do not stop the run", async () => {
+  const context = newContext();
+  seedRound(context, 20);
+  // Each provider: fail, fail, succeed, and so on.
+  const count = {claude: 0, openai: 0};
+  const api = fakeApi(({provider}) => {
+    count[provider] += 1;
+    return count[provider] % 3 === 0 ?
+      undefined : new DOMException("timed out", "TimeoutError");
+  });
+  const result = await start(main, context, api);
+  assert.equal(result.stopReason, undefined);
+  assert.equal(result.completed, 20);
+});
+
+test("only request errors count as setup errors", async () => {
+  for (const status of [402, 422]) {
+    const context = newContext();
+    const result = await start(trial, context, fakeApi(() => error(status)));
+    assert.ok(result.stopReason, String(status));
+    assert.equal(result.completed, 0);
+  }
+  for (const status of [408, 429]) {
+    const context = newContext();
+    const result = await start(trial, context, fakeApi(() => error(status)));
+    assert.equal(result.stopReason, undefined, String(status));
+    assert.ok(trialRecords(context).every(({stopKind}) =>
+      stopKind === "service_error"));
+  }
+});
+
+test("a cost above the reservation is saved before the run stops", async () => {
+  const context = newContext();
+  const api = fakeApi(() => Response.json(claudeBody({
+    usage: {input_tokens: 900_000, output_tokens: 1},
+  })));
+  const result = await start(trial, context, api);
+  assert.ok(result.stopReason?.includes("預留"));
+  assert.equal(api.calls.length, 1);
+  assert.equal(trialRecords(context).length, 1);
+});
+
+test("an interrupted call stays reserved and is made again", async () => {
+  const context = newContext();
+  const {maxRemainingCost} = planComparison(trial, context);
+  mkdirSync(context.resultsDir);
+  writeFileSync(join(context.resultsDir, "ledger.jsonl"), `${JSON.stringify(
+    {type: "reserve", id: 1, cost: maxRemainingCost / 2})}\n`);
+  assert.equal(planComparison(main, context).remaining.length, 830);
+  await start(trial, context);
+  const plan = planComparison(main, context);
+  assert.equal(plan.usedRequests, 3);
+  assert.ok(Math.abs(plan.usedCost - (maxRemainingCost / 2 + 0.0003)) < 1e-9);
+});
+
+test("stops before the budget limit and lists what is left", async () => {
+  const context = newContext();
+  mkdirSync(context.resultsDir);
+  writeFileSync(join(context.resultsDir, "ledger.jsonl"),
+    "{\"type\":\"reserve\",\"id\":1,\"cost\":9.9985}\n");
+  const api = fakeApi();
+  const result = await start(main, context, api);
+  assert.ok(result.stopReason?.includes("10 美元"));
+  assert.ok(api.calls.length > 0 && api.calls.length < 10);
+  assert.equal(result.completed, api.calls.length);
+  assert.equal(result.remaining.length, 830 - api.calls.length);
+  assert.ok(result.usedCost <= 10);
+});
+
+test("only one run at a time, and an old lock is not removed", async () => {
+  const context = newContext();
+  const lockPath = join(context.resultsDir, "run.lock");
+  const api = fakeApi();
+  const first = start(trial, context);
+  await assert.rejects(start(trial, context, api), RunError);
+  assert.equal(api.calls.length, 0);
+  await first;
+  assert.ok(!existsSync(lockPath));
+
+  writeFileSync(lockPath, "pid 1\n");
+  await assert.rejects(start(trial, context, api), RunError);
+  assert.ok(existsSync(lockPath));
+  assert.equal(api.calls.length, 0);
+});
+
+test("refuses incomplete ledgers and damaged results", async () => {
+  const context = newContext();
+  await start(trial, context);
+  const ledger = join(context.resultsDir, "ledger.jsonl");
+  const [firstLine] = readFileSync(ledger, "utf8").split("\n");
+  writeFileSync(ledger, `${firstLine}\n`);
+  await assert.rejects(start(trial, context), LedgerError);
+  rmSync(ledger);
+  await assert.rejects(start(trial, context), LedgerError);
+
+  const damaged = newContext();
+  seedRound(damaged);
+  const api = fakeApi();
+  appendFileSync(roundFile(damaged, "main.jsonl"), "{\"caseId\":");
+  await assert.rejects(start(main, damaged, api));
+  assert.equal(api.calls.length, 0);
+});
+
+test("the holdout needs a finished main round with the same settings",
+  async () => {
+    const holdout: RunOptions = {...main, set: "holdout"};
+    const holdoutTrial = {...holdout, caseIds: ["H01"], repeat: 1};
+    const api = fakeApi();
+    const unfinished = newContext();
+    await assert.rejects(start(holdout, unfinished, api), RunError);
+    seedRound(unfinished, 1);
+    await assert.rejects(start(holdout, unfinished, api), RunError);
+    await assert.rejects(start(holdoutTrial, unfinished, api), RunError);
+
+    const context = newContext();
+    seedRound(context);
+    await assert.rejects(
+      start({...holdout, reasoning: "low"}, context, api), RunError);
+    assert.equal(api.calls.length, 0);
+
+    const result = await start(holdout, context, api);
+    assert.equal(result.completed, 160);
+    assert.ok(api.calls.some(({text}) => text === "スイカは安いか"));
+    assert.equal(
+      readRecords(roundFile(context, "holdout.jsonl")).length, 160);
+  });
+
+test("fewer sentences or repeats are always a trial", async () => {
+  for (const options of [{...main, repeat: 1}, {...main, caseIds: ["01"]}]) {
+    const context = newContext();
+    // Stop early: only the place where results go matters here.
+    await start(options, context, fakeApi((_call, index) =>
+      index === 2 ? error(400) : undefined));
+    assert.equal(trialRecords(context).length, 2);
+    assert.ok(!existsSync(join(context.resultsDir, "rounds")));
+  }
+});
+
+test("reserves the highest cost of the request that is sent", async () => {
+  const context = newContext();
+  const api = fakeApi();
+  await start(trial, context, api);
+  const reserved = readRecords(join(context.resultsDir, "ledger.jsonl"))
+    .filter((entry) => "purpose" in entry).map(({cost}) => cost);
+  assert.deepEqual(reserved, api.calls.map(({body}) =>
+    maxCost(String(body.model), JSON.stringify(body), 1024)));
+});
+
+test("a round saves every request setting, also after a crash", async () => {
+  const context = newContext();
+  // A round without settings.json, as after a crash.
+  seedRound(context, 2);
+  const api = fakeApi();
+  await start(main, context, api);
+  const settings = JSON.parse(
+    readFileSync(roundFile(context, "settings.json"), "utf8"));
+  for (const {provider, body} of api.calls) {
+    const saved = JSON.stringify(settings.requests[provider]);
+    const sent = JSON.stringify(body);
+    const text = provider === "claude" ?
+      (body.messages as {content: string}[])[0].content :
+      (body.input as {content: string}[])[1].content;
+    assert.equal(saved, sent.replace(
+      JSON.stringify(text), JSON.stringify("{\"contentToJudge\":\"例\"}")));
+  }
+  assert.equal(settings.requestTimeoutMs, 30_000);
+});
+
+test("a change starts a new round, up to three in stage 1", async () => {
+  const context = newContext();
+  const first = planComparison(main, context).roundId;
+  const changed = {...context, casesMarkdown: `${casesMarkdown}\n`};
+  assert.notEqual(planComparison(main, changed).roundId, first);
+  assert.notEqual(
+    planComparison({...main, reasoning: "low"}, context).roundId, first);
+
+  const rounds = join(context.resultsDir, "rounds");
+  mkdirSync(rounds, {recursive: true});
+  writeFileSync(join(context.resultsDir, "ledger.jsonl"), [1, 2, 3, 4, 5].map((id) =>
+    `${JSON.stringify({type: "reserve", id, cost: 0})}\n`).join(""));
+  const addRound = (name: string) => {
+    mkdirSync(join(rounds, name), {recursive: true});
+    writeFileSync(join(rounds, name, "main.jsonl"), "{}\n");
+  };
+  for (const name of ["stage1-a", "stage1-b", "stage2-a"]) addRound(name);
+  // A crash can leave a round without results. It does not count.
+  mkdirSync(join(rounds, "stage1-empty"));
+  assert.equal(planComparison(main, context).remaining.length, 830);
+  addRound("stage1-c");
+  assert.throws(() => planComparison(main, context), RunError);
+  assert.throws(() => planComparison(
+    {...main, stage: 2, reasoning: "low"}, context), RunError);
+  assert.equal(planComparison(trial, context).remaining.length, 2);
+  // An existing round can still continue.
+  addRound(first);
+  assert.equal(planComparison(main, context).remaining.length, 830);
+});
+
+test("rejects invalid options before any request", async () => {
+  const api = fakeApi();
+  for (const options of [
+    {...main, caseIds: ["67"]},
+    {...main, caseIds: ["H01"]},
+    {...main, caseIds: [""]},
+    {...main, repeat: 0},
+    {...main, repeat: 6},
+    {...main, stage: 2 as const},
+  ]) {
+    await assert.rejects(start(options, newContext(), api), RunError);
+  }
+  for (const key of ["", " ", "key\n", "ke\ny", "key\u200b", "“key”"]) {
+    await assert.rejects(runComparison(trial, newContext(), {
+      apiKeys: {...fakeKeys, openai: key}, request: api.request,
+    }), RunError);
+  }
+  assert.equal(api.calls.length, 0);
+});
+
+test("commands call the API only with run --confirm", async () => {
+  const context = newContext();
+  const api = fakeApi();
+  const lines: string[] = [];
+  const run = (...args: string[]) => runCommand(args, {
+    context,
+    env: {
+      ANTHROPIC_API_KEY: fakeKeys.claude,
+      OPENAI_API_KEY: fakeKeys.openai,
+    },
+    print: (line) => lines.push(line),
+    request: api.request,
+  });
+  const trialArgs = ["--set", "main", "--cases", "01", "--repeat", "1"];
+
+  assert.equal(await run("plan"), 0);
+  assert.equal(await run("plan", ...trialArgs, "--confirm"), 0);
+  assert.equal(await run("run", ...trialArgs), 0);
+  assert.equal(api.calls.length, 0);
+  assert.ok(!existsSync(context.resultsDir));
+
+  assert.equal(await run("run", ...trialArgs, "--confirm"), 0);
+  assert.equal(api.calls.length, 2);
+  assert.ok(!lines.join("\n").includes(fakeKeys.claude));
+
+  const broken = fakeApi(() => error(401));
+  assert.equal(await runCommand(["run", ...trialArgs, "--confirm"], {
+    context,
+    env: {ANTHROPIC_API_KEY: "a", OPENAI_API_KEY: "b"},
+    print: () => undefined,
+    request: broken.request,
+  }), 1);
+
+  for (const args of [[], ["run"], ["review"], ["plan", "--stage", "3"],
+    ["plan", "--unknown"], ["plan", "--repeat", "x"]]) {
+    await assert.rejects(run(...args), RunError);
+  }
+});
