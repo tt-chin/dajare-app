@@ -75,6 +75,7 @@ flutter:
   assets:
     - assets/audio/background.mp3
     - assets/audio/judging.mp3
+    - assets/audio/result.m4a
     - assets/animations/character_a/judging/
     - assets/animations/character_b/judging/
     - assets/characters/character_a/
