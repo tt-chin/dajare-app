@@ -22,3 +22,10 @@ void useHomeTestSetup() {
     dispatcher.implicitView!.reset();
   });
 }
+
+/// 兩個顏色的 WCAG 對比。
+double contrast(Color a, Color b) {
+  final la = a.computeLuminance();
+  final lb = b.computeLuminance();
+  return la > lb ? (la + .05) / (lb + .05) : (lb + .05) / (la + .05);
+}

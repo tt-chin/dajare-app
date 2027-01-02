@@ -3,6 +3,8 @@ import 'package:dajare_app/screens/daily_topic_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'home_test_setup.dart';
+
 const testTopic = DailyTopic(
   category: 'どうぶつ',
   word: 'ねこ',
@@ -10,6 +12,8 @@ const testTopic = DailyTopic(
 );
 
 void main() {
+  useHomeTestSetup();
+
   testWidgets('shows topic, category, description, and one-step hint', (
     tester,
   ) async {
