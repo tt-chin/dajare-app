@@ -129,6 +129,8 @@ export interface RunPlan {
   blockers: string[];
   // Requests over their reserved cost, without a known cause.
   overReserved: OverReserved[];
+  // Whether the holdout sentences were sent before. Only for the holdout.
+  holdoutStatus?: string;
 }
 
 export interface RunResult {
@@ -200,8 +202,11 @@ export function roundFingerprint(
   options: RunOptions,
   casesMarkdown: string,
 ): string {
-  const hash = settingsSha256Of(options, casesMarkdown);
-  return `stage${options.stage}-${hash.slice(0, 12)}`;
+  return roundIdOf(options.stage, settingsSha256Of(options, casesMarkdown));
+}
+
+function roundIdOf(stage: number, settingsSha256: string): string {
+  return `stage${stage}-${settingsSha256.slice(0, 12)}`;
 }
 
 function settingsSha256Of(options: RunOptions, casesMarkdown: string): string {
@@ -315,6 +320,7 @@ function prepare(options: RunOptions, context: RunContext) {
     resultFiles.reduce((sum, path) => sum + readJsonLines(path).length, 0));
 
   const holdoutBlockers: string[] = [];
+  let holdoutStatus: string | undefined;
   if (options.set === "holdout") {
     const main = allCases.filter((item) => item.set === "main");
     const done = readFinished(join(roundDir, "main.jsonl"));
@@ -323,14 +329,10 @@ function prepare(options: RunOptions, context: RunContext) {
     }
     holdoutBlockers.push(
       ...findHoldoutBlockers(context.approvals, settingsSha256));
-    // Any used sentence blocks the whole set, also a trial of another one.
-    const used = findUsedInputs(ledger.holdoutUses,
+    const usage = checkHoldoutUse(inSet, ledger.holdoutUses, roundsDir,
       {stage: options.stage, settingsSha256, promptSha256: hashPrompt()});
-    const ids = inSet.filter((item) => used.has(item.input)).map(({id}) => id);
-    if (ids.length > 0) {
-      holdoutBlockers.push("獨立回歸：這些句子已用其他設定測試過，" +
-        `要換成沒有用過的句子並重新核准：${ids.join("、")}`);
-    }
+    holdoutStatus = usage.status;
+    if (usage.blocker !== undefined) holdoutBlockers.push(usage.blocker);
   }
   const stageRounds = savedRounds.filter((name) =>
     name.startsWith(`stage${options.stage}-`));
@@ -367,8 +369,53 @@ function prepare(options: RunOptions, context: RunContext) {
       ...overReserved.map(describeOverReserved),
     ],
     overReserved,
+    holdoutStatus,
   };
   return {plan, ledger, roundDir, trialsDir, resultsPath};
+}
+
+// Any used sentence decides for the whole set, also for a trial of another.
+function checkHoldoutUse(
+  holdout: ComparisonCase[],
+  allUses: readonly HoldoutUse[],
+  roundsDir: string,
+  current: Omit<HoldoutUse, "input">,
+): {status: string; blocker?: string} {
+  const uses = allUses.filter((use) =>
+    holdout.some(({input}) => input === use.input));
+  const used = findUsedInputs(uses, current);
+  if (used.size > 0) {
+    const ids = holdout.filter(({input}) => used.has(input)).map(({id}) => id);
+    return {status: "不能使用", blocker: "獨立回歸：這些句子已用其他設定測試過，" +
+      `要換成沒有用過的句子並重新核准：${ids.join("、")}`};
+  }
+  // Only stage 2 gets here with uses of stage 1 and other settings.
+  const earlier = uses.filter((use) =>
+    use.settingsSha256 !== current.settingsSha256);
+  if (!earlier.every((use) => isHoldoutFinished(holdout,
+    join(roundsDir, roundIdOf(use.stage, use.settingsSha256))))) {
+    return {status: "第一步沒有完整使用目前的句子",
+      blocker: "獨立回歸：第一步沒有完整測試目前的句子，" +
+        "要先完成第一步的正式獨立回歸，第二步才能使用同一組句子。" +
+        "題庫在第一步之後改過時，要更換用過的句子"};
+  }
+  if (earlier.length > 0) return {status: "第一步已完整使用，可以沿用"};
+  return {status: uses.length > 0 ? "已用這組設定測試過（包含試跑）" : "尚未使用"};
+}
+
+// Trials are saved elsewhere, so they never count. The sentence is compared
+// too, because a number can get a new sentence.
+function isHoldoutFinished(
+  holdout: ComparisonCase[],
+  roundDir: string,
+): boolean {
+  const path = join(roundDir, "holdout.jsonl");
+  if (!existsSync(path)) return false;
+  const saved = new Set((readJsonLines(path) as ResponseRecord[])
+    .map(({provider, input, repeat}) =>
+      JSON.stringify([provider, input, repeat])));
+  return buildSchedule(holdout, fullRepeat).every(({provider, item, repeat}) =>
+    saved.has(JSON.stringify([provider, item.input, repeat])));
 }
 
 export async function runComparison(

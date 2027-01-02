@@ -20,7 +20,8 @@ export function hashPrompt(
 
 // Sentences that need a replacement before these settings can be tested.
 // Stage 2 sends the sentences of stage 1 to other models, which the plan
-// allows as long as the prompt is still the same.
+// allows as long as the prompt is still the same. The runner also checks that
+// stage 1 finished them.
 export function findUsedInputs(
   uses: readonly HoldoutUse[],
   current: Omit<HoldoutUse, "input">,

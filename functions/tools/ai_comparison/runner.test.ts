@@ -612,6 +612,7 @@ test("the holdout needs an approval of exactly these settings", async () => {
     context, env: {}, print: (line) => lines.push(line)});
   assert.ok(lines.includes("獨立回歸要核准的 sha256：" +
     approved.approvals.holdout.sha256));
+  assert.ok(lines.includes("獨立回歸的句子：尚未使用"));
 
   // The main test never needs this approval.
   assert.deepEqual(planComparison(main, context).blockers, []);
@@ -709,19 +710,93 @@ test("nothing counts as used when the budget stops the first request",
     assert.ok(!readFileSync(path, "utf8").includes("holdout"));
   });
 
-test("only stage 2 may reuse the holdout, with the same prompt", async () => {
+const second: RunOptions = {...main, stage: 2, reasoning: "low"};
+const secondHoldout: RunOptions = {...second, set: "holdout"};
+const secondTrial: RunOptions =
+  {...secondHoldout, caseIds: ["H01"], repeat: 1};
+
+async function assertSecondStageBlocked(context: RunContext, reason: string) {
+  const approved = approveHoldout(context, second);
+  // H16 is a sentence that an unfinished stage 1 never sent.
+  for (const options of [secondHoldout, secondTrial,
+    {...secondTrial, caseIds: ["H16"]}]) {
+    await assertBlocked(options, approved, reason);
+  }
+}
+
+test("stage 2 needs the whole holdout of stage 1, not a part", async () => {
+  const unfinishedText = "要先完成第一步的正式獨立回歸";
   const context = newContext();
   seedRound(context);
-  await start(holdoutTrial, approveHoldout(context, main));
-  const second: RunOptions = {...main, stage: 2, reasoning: "low"};
-  const secondTrial: RunOptions = {...second, set: "holdout",
-    caseIds: ["H01"], repeat: 1};
   seedOtherRound(second, context);
-  await assertBlocked(secondTrial, approveHoldout(context, main),
-    "要重新核准");
-  assert.deepEqual(
-    planComparison(secondTrial, approveHoldout(context, second)).blockers, []);
+  const firstApproved = approveHoldout(context, main);
+  const secondApproved = approveHoldout(context, second);
 
+  // Trials never count, even when they cover every sentence and repeat.
+  await start(holdoutTrial, firstApproved);
+  await assertSecondStageBlocked(context, unfinishedText);
+  const ids = loadCases(casesMarkdown).filter(({set}) => set === "holdout")
+    .map(({id}) => id);
+  await start({...holdout, caseIds: ids}, firstApproved);
+  await assertSecondStageBlocked(context, unfinishedText);
+
+  // Stopped by a wrong setting: every sentence was sent, one answer is missing.
+  const stopped = await start(holdout, firstApproved,
+    fakeApi((_call, index) => index === 159 ? error(400) : undefined));
+  assert.equal(stopped.remaining.length, 1);
+  await assertSecondStageBlocked(context, unfinishedText);
+
+  // Finished, but the approval of stage 1 is not enough.
+  assert.deepEqual((await start(holdout, firstApproved)).remaining, []);
+  for (const options of [secondHoldout, secondTrial]) {
+    await assertBlocked(options, firstApproved, "要重新核准");
+    const plan = planComparison(options, secondApproved);
+    assert.deepEqual(plan.blockers, []);
+    assert.equal(plan.holdoutStatus, "第一步已完整使用，可以沿用");
+  }
+  assert.equal((await start(secondHoldout, secondApproved)).completed, 160);
+
+  // Results of other sentences with the same numbers do not count.
+  const path = roundFile(context, "holdout.jsonl");
+  const saved = readFileSync(path, "utf8");
+  writeFileSync(path, saved.replaceAll("スイカは安いか", "別の文"));
+  assert.ok(planComparison(secondHoldout, secondApproved).blockers
+    .some((text) => text.includes(unfinishedText)));
+});
+
+test("stage 2 may use a holdout that stage 1 never sent", async () => {
+  const context = newContext();
+  seedRound(context);
+  seedOtherRound(second, context);
+  const approved = approveHoldout(context, second);
+  const plan = planComparison(secondHoldout, approved);
+  assert.deepEqual([plan.blockers, plan.holdoutStatus], [[], "尚未使用"]);
+  // No request for stage 1 is needed first.
+  assert.equal(plan.remaining.length, 160);
+
+  await start(secondTrial, approved);
+  const next = planComparison(secondHoldout, approved);
+  assert.deepEqual([next.blockers, next.holdoutStatus],
+    [[], "已用這組設定測試過（包含試跑）"]);
+  // Stage 1 must not use them afterwards.
+  await assertBlocked(holdout, approveHoldout(context, main),
+    "要換成沒有用過的句子並重新核准：H01");
+});
+
+test("another prompt needs new sentences, also after a full stage 1",
+  async () => {
+    const context = newContext();
+    seedRound(context);
+    seedOtherRound(second, context);
+    await start(holdout, approveHoldout(context, main));
+    // As if stage 1 had used another prompt.
+    const path = join(context.resultsDir, "ledger.jsonl");
+    writeFileSync(path, readFileSync(path, "utf8")
+      .replaceAll(hashPrompt(), "0".repeat(64)));
+    await assertSecondStageBlocked(context, "要換成沒有用過的句子");
+  });
+
+test("only stage 2 may reuse the holdout, with the same prompt", () => {
   const use = {stage: 1, settingsSha256: "a", promptSha256: hashPrompt(),
     input: "x"};
   const next = {stage: 2, settingsSha256: "b", promptSha256: hashPrompt()};
