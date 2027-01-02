@@ -18,6 +18,8 @@
 
 營運 log 不含孩子的輸入，依保存期限處理，不在這兩個操作的範圍內。
 
+**備份不會立即消失**：依 [Firebase 的說明](https://firebase.google.com/support/privacy)（2027-01-03 查閱），刪除帳號後，Firebase Auth 的資料會在 180 天內從系統與備份移除。完成畫面與隱私權政策要如實說明，不得寫成「立即完全消失」。Firestore 的備份期限尚未確認。
+
 ## 3. 後端
 新增兩個 callable：`deleteCollection` 與 `deleteAccount`。只使用已驗證的 UID；請求帶有任何欄位都拒絕。App Check 的設定和 `judgeDajare` 一致。Firestore rules 不變，用戶端仍然不能刪除。
 
@@ -73,6 +75,7 @@
 - **實機**：先以固定結果確認畫面。真正的刪除只使用成人的測試帳號。
 
 ## 7. 尚未驗證
+- Firestore 的資料刪除後，多久會從備份移除。由 Task 25 的資料流盤點一起確認。
 - 清除 Firestore 離線快取後，能否不重新啟動 app 就繼續使用。實作時先確認，不行就改變流程。
 - 匿名帳號在 iOS 重新安裝 app 後是否仍保留登入。這會影響「刪除中」的重試。
 
