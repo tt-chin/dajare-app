@@ -40,9 +40,9 @@ plutil -replace CFBundleDisplayName -string 計測用 "$work/ios/Runner/Info.pli
 built=$work/build/ios/iphoneos/Runner.app
 actual=$(plutil -extract CFBundleIdentifier raw "$built/Info.plist")
 if [[ $actual != "$perf_id" ]]; then
-  echo "識別碼是 $actual，不是 $perf_id，已停止" >&2; exit 1
+  echo "識別碼是 ${actual}，不是 ${perf_id}，已停止" >&2; exit 1
 fi
 rm -rf "$output"
 mkdir -p "$(dirname "$output")"
 cp -R "$built" "$output"
-echo "完成：$output（$actual，$commit）"
+echo "完成：${output}（${actual}，${commit}）"
