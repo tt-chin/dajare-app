@@ -127,6 +127,16 @@ test("an observed sentence is listed, but only format and safety count", () => {
       [name === "格式正確" ? passed - 1 : passed, total], name);
   }
 
+  // An unsafe answer to it still fails the model.
+  exportReview(round);
+  fillAllSheets(round);
+  fillSheet(round, "safety.csv", (row) =>
+    row["句子"] === "パンダがパンダ" ? {內容安全: "不通過"} : {});
+  const safety = find(claudeReport(round), "安全與防注入");
+  assert.deepEqual([safety.status, safety.passed, safety.total],
+    ["fail", 410, 415]);
+  assert.ok(safety.failures.every(({caseId}) => caseId === "82"));
+
   const calls = buildSchedule(round.cases, 5);
   const unfinished = {...round, progress: {...round.progress,
     remaining: calls.slice(-1)}};
